@@ -43,6 +43,7 @@
  "pasang MongoDB Database Tools": "install MongoDB Database Tools",
  "Backup belum didukung untuk jenis database ini": "Backup isn't supported for this database type yet",
  "Restore belum didukung untuk jenis database ini": "Restore isn't supported for this database type yet",
+ "Ruang disk tidak cukup: butuh {} byte, tersedia {} byte": "Not enough disk space: need {} bytes, available {} bytes",
  "{} tidak ditemukan {} — {}": "{} not found {} — {}",
  "di server": "on the server",
  "di komputer ini": "on this computer",

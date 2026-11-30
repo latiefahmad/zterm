@@ -6,6 +6,18 @@ Download versi terbaru: [Releases](https://github.com/latiefahmad/zterm/releases
 
 ---
 
+## [1.2.3] - 2026-11-30
+
+Unduhan SFTP file besar kini tahan putus dan bisa dilanjutkan.
+
+### Diperbaiki
+
+- **Unduhan SFTP file besar** - batas waktu permintaan dinaikkan dan jumlah baca paralel dikurangi supaya link lambat tidak berhenti di 3,4 MB. Unduhan kini memakai file `.part`, melanjutkan dari byte terakhir, memverifikasi ukuran dan mtime file server, lalu mengganti nama secara atomik. File parsial disimpan saat jaringan gagal atau transfer dibatalkan agar bisa dilanjutkan; file parsial dibuang jika file di server berubah.
+- **Transfer SFTP** - unduhan yang terputus kini ditandai jelas dan bisa dilanjutkan lewat tombol **Coba lagi** di Windows dan macOS. File parsial juga bisa dihapus langsung dari baris transfer, termasuk saat folder tujuan sudah berisi file dengan nama sama.
+- **Ruang disk** - unduhan berhenti dengan pesan yang jelas sebelum disk penuh, bukan gagal di tengah file.
+
+[1.2.3]: https://github.com/latiefahmad/zterm/releases/tag/v1.2.3
+
 ## [1.2.2] - 2026-11-28
 
 Halaman Tentang baru yang ringkas dan konsisten di macOS, Windows, dan Linux.

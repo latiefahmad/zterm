@@ -516,19 +516,25 @@ internal sealed class SftpPage : PageBase
         foreach (var t in S.Transfers.Take(30))
         {
             var bar = new ProgressBar { Maximum = 1, Value = t.Fraction, Height = 4 };
+            var hasPartial = t.Status != Transfer.State.Running && S.HasPartial(t);
+            var canRetry = t.CanRetry;
             var (text, color) = t.Status switch
             {
                 Transfer.State.Running => (t.Total > 0 ? $"{Ui.Bytes(t.Done)} / {Ui.Bytes(t.Total)}" : L.T("Menyiapkan…"), Theme.Accent2),
-                Transfer.State.Done => (L.T("Selesai"), Theme.Green),
-                Transfer.State.Cancelled => (L.T("Dibatalkan"), "#94A3B8"),
-                _ => (t.Error ?? L.T("Gagal"), Theme.Orange),
+                Transfer.State.Done => (t.Total > 0 ? L.T("Selesai · {}", Ui.Bytes(t.Total)) : L.T("Selesai"), Theme.Green),
+                Transfer.State.Cancelled => (hasPartial ? L.T("Terputus — bisa dilanjutkan") : L.T("Dibatalkan"), hasPartial ? Theme.Orange : "#94A3B8"),
+                _ => (hasPartial ? L.T("Terputus — bisa dilanjutkan") : (t.Error ?? L.T("Gagal")), Theme.Orange),
             };
             if (t.Status != Transfer.State.Running) bar.Foreground = Theme.Brush(color);
-            var cancel = t.Status == Transfer.State.Running ? Ui.IconBtn(G.Close, L.T("Batalkan"), () => S.Cancel(t), size: 10) : null;
+            var actions = Ui.Row(2,
+                canRetry ? Ui.IconBtn(G.Refresh, L.T("Coba lagi"), () => S.Retry(t), size: 10) : null,
+                hasPartial ? Ui.IconBtn(G.Delete, L.T("Hapus file parsial"), () => S.DeletePartial(t), size: 10) : null,
+                t.Status == Transfer.State.Running ? Ui.IconBtn(G.Close, L.T("Batalkan"), () => S.Cancel(t), size: 10) : null);
             var row = Ui.Columns("Auto,180,*,220,Auto", 10,
                 Ui.Icon(t.Direction == Transfer.Kind.Upload ? G.Upload : G.Download, 13, Theme.AccentBrush),
-                Ui.Text(t.Name, 12.5, FontWeights.Medium), bar, Ui.Text(text, 11.5, fg: Theme.Brush(color)).With(x => x.HorizontalAlignment = HorizontalAlignment.Right), cancel);
-            if (t.Status == Transfer.State.Running && t.CurrentFile.Length > 0) ToolTipService.SetToolTip(row, t.CurrentFile);
+                Ui.Text(t.Name, 12.5, FontWeights.Medium), bar, Ui.Text(text, 11.5, fg: Theme.Brush(color)).With(x => x.HorizontalAlignment = HorizontalAlignment.Right), actions);
+            if (t.Status == Transfer.State.Failed && t.Error != null) ToolTipService.SetToolTip(row, t.Error);
+            else if (t.Status == Transfer.State.Running && t.CurrentFile.Length > 0) ToolTipService.SetToolTip(row, t.CurrentFile);
             list.Children.Add(row);
         }
         _transfers.Child = Ui.Card(Ui.Col(8, S.Watched.Count > 0 ? watched : null, head, new ScrollViewer { Content = list, MaxHeight = 150 }), 12, 12);

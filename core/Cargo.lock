@@ -5703,7 +5703,7 @@ dependencies = [
 
 [[package]]
 name = "zterm-core"
-version = "1.2.2"
+version = "1.2.3"
 dependencies = [
  "argon2",
  "base64 0.22.1",
@@ -5735,6 +5735,7 @@ dependencies = [
  "tokio-util",
  "uniffi",
  "uuid",
+ "windows-sys 0.61.2",
  "x25519-dalek",
  "zip",
 ]

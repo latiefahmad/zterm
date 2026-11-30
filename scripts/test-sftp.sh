@@ -12,6 +12,9 @@ python3 ../scripts/test-proxy.py 21080 23128 zterm proxy-pw "$T/proxy.log" & PRO
 ssh-keygen -q -t ed25519 -N "" -f "$T/hostkey"
 ssh-keygen -q -t ed25519 -N "" -f "$T/client"
 cp "$T/client.pub" "$T/authorized_keys"
+# macOS menyimpan sftp-server di /usr/libexec, Linux di /usr/lib/openssh.
+SFTP_SERVER=/usr/libexec/sftp-server
+[ -x "$SFTP_SERVER" ] || SFTP_SERVER=/usr/lib/openssh/sftp-server
 cat > "$T/sshd_config" <<CFG
 Port 2222
 ListenAddress 127.0.0.1
@@ -22,7 +25,7 @@ UsePAM no
 StrictModes no
 PasswordAuthentication no
 KbdInteractiveAuthentication no
-Subsystem sftp /usr/libexec/sftp-server
+Subsystem sftp $SFTP_SERVER
 CFG
 /usr/sbin/sshd -f "$T/sshd_config" -E "$T/sshd.log"
 sleep 1

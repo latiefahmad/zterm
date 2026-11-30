@@ -94,11 +94,17 @@ internal sealed class Transfer
     public Guid Id { get; } = Guid.NewGuid();
     public Kind Direction { get; init; }
     public string Name { get; init; } = "";
+    /// <summary>Item server asal (khusus download) untuk coba lagi.</summary>
+    public FileItem? Source { get; init; }
+    /// <summary>Folder lokal tujuan (khusus download) untuk coba lagi.</summary>
+    public string? LocalDir { get; init; }
     public ulong Done { get; set; }
     public ulong Total { get; set; }
     public string CurrentFile { get; set; } = "";
     public State Status { get; set; } = State.Running;
     public string? Error { get; set; }
+    public bool CanRetry => Direction == Kind.Download && Source != null && LocalDir != null
+        && (Status is State.Failed or State.Cancelled);
     public double Fraction => Total == 0 ? (Status == State.Done ? 1 : 0) : Math.Min(1, (double)Done / Total);
 }
 
@@ -393,12 +399,49 @@ internal sealed class SftpModel
         var dir = into ?? LocalPath;
         foreach (var i in items)
         {
-            var t = new Transfer { Direction = Transfer.Kind.Download, Name = i.Name };
+            // Baris gagal/batal untuk file yang sama diganti unduhan baru;
+            // mencegah tombol hapus parsial lama menghapus `.part` yang aktif.
+            Transfers.RemoveAll(x => x.Direction == Transfer.Kind.Download && x.LocalDir == dir && x.Source?.Path == i.Path
+                && (x.Status is Transfer.State.Failed or Transfer.State.Cancelled));
+            var t = new Transfer { Direction = Transfer.Kind.Download, Name = i.Name, Source = i, LocalDir = dir };
             Start(t, b => client.Download(i.Path, dir, b), () => { if (LocalPath == dir) ReloadLocal(); return Task.CompletedTask; });
         }
     }
 
     public void Cancel(Transfer t) { if (_bridges.TryGetValue(t.Id, out var b)) b.Cancel(); }
+
+    /// <summary>Unduhan yang gagal/batal melanjutkan dari <c>.part</c> yang sama.</summary>
+    public void Retry(Transfer t)
+    {
+        if (!t.CanRetry || t.Source is not { } source || t.LocalDir is not { } dir) return;
+        if (_client == null) { FlashText(L.T("Tidak tersambung")); return; }
+        Transfers.Remove(t);
+        RaiseTransfers();
+        Download([source], dir);
+    }
+
+    /// <summary>Ada file <c>.nama.part</c> yang bisa dilanjutkan atau dihapus?</summary>
+    public bool HasPartial(Transfer t)
+    {
+        if (t.Direction != Transfer.Kind.Download || t.Source is null || t.Source.IsDir || t.LocalDir is null) return false;
+        return File.Exists(Path.Combine(t.LocalDir, $".{t.Name}.part"));
+    }
+
+    /// <summary>Buang file parsial dan sidecar-nya, lalu hapus baris transfer.</summary>
+    public void DeletePartial(Transfer t)
+    {
+        if (!HasPartial(t) || t.LocalDir is null) return;
+        var part = Path.Combine(t.LocalDir, $".{t.Name}.part");
+        try
+        {
+            File.Delete(part);
+            File.Delete(part + ".json");
+            Transfers.Remove(t);
+            FlashText(L.T("File parsial dihapus"));
+        }
+        catch (Exception e) { FlashError(e); }
+        RaiseTransfers();
+    }
 
     public void ClearFinished()
     {

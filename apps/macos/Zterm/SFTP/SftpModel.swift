@@ -22,6 +22,10 @@ final class Transfer: Identifiable {
     let id = UUID()
     let kind: Kind
     let name: String
+    /// Item server asal (khusus download) untuk coba lagi.
+    let source: FileItem?
+    /// Folder lokal tujuan (khusus download) untuk coba lagi.
+    let localDir: String?
     var done: UInt64 = 0
     var total: UInt64 = 0
     var currentFile = ""
@@ -30,9 +34,31 @@ final class Transfer: Identifiable {
 
     var fraction: Double { total == 0 ? (state == .done ? 1 : 0) : min(1, Double(done) / Double(total)) }
 
-    init(kind: Kind, name: String) {
+    /// Path `.nama.part` untuk unduhan file (nil untuk upload/folder).
+    var partialPath: String? {
+        guard kind == .download, let source, !source.isDir, let localDir else { return nil }
+        return URL(fileURLWithPath: localDir).appendingPathComponent(".\(name).part").path
+    }
+
+    var hasPartial: Bool {
+        guard let partialPath else { return false }
+        return FileManager.default.fileExists(atPath: partialPath)
+    }
+
+    var isFailedOrCancelled: Bool {
+        switch state {
+        case .failed, .cancelled: return true
+        case .running, .done: return false
+        }
+    }
+
+    var canRetry: Bool { kind == .download && source != nil && localDir != nil && isFailedOrCancelled }
+
+    init(kind: Kind, name: String, source: FileItem? = nil, localDir: String? = nil) {
         self.kind = kind
         self.name = name
+        self.source = source
+        self.localDir = localDir
     }
 }
 
@@ -285,7 +311,14 @@ final class SftpModel {
     func download(_ items: [FileItem], into dir: String) {
         guard let client else { return }
         for i in items {
-            let t = Transfer(kind: .download, name: i.name)
+            // Baris gagal/batal untuk file yang sama diganti unduhan baru;
+            // mencegah tombol hapus parsial lama menghapus `.part` yang aktif.
+            withAnimation(.zterm) {
+                transfers.removeAll {
+                    $0.kind == .download && $0.localDir == dir && $0.source?.path == i.path && $0.isFailedOrCancelled
+                }
+            }
+            let t = Transfer(kind: .download, name: i.name, source: i, localDir: dir)
             start(t) { bridge in try await client.download(remote: i.path, localDir: dir, progress: bridge) } onDone: { [weak self] in
                 if self?.localPath == dir { self?.reloadLocal() }
             }
@@ -293,6 +326,22 @@ final class SftpModel {
     }
 
     func cancel(_ t: Transfer) { bridges[t.id]?.cancel() }
+
+    /// Unduhan yang gagal/batal melanjutkan dari `.part` yang sama.
+    func retry(_ t: Transfer) {
+        guard t.canRetry, let item = t.source, let dir = t.localDir else { return }
+        withAnimation(.zterm) { transfers.removeAll { $0.id == t.id } }
+        download([item], into: dir)
+    }
+
+    /// Buang file parsial dan sidecar-nya, lalu hapus baris transfer.
+    func deletePartial(_ t: Transfer) {
+        guard let path = t.partialPath else { return }
+        let url = URL(fileURLWithPath: path)
+        try? FileManager.default.removeItem(at: url)
+        try? FileManager.default.removeItem(at: URL(fileURLWithPath: path + ".json"))
+        withAnimation(.zterm) { transfers.removeAll { $0.id == t.id } }
+    }
 
     /// Dipanggil saat file server di-drag ke Finder: download ke folder sementara, kembalikan lokasinya.
     func exportForDrag(_ item: FileItem) async throws -> URL {

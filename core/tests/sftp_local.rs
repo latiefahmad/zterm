@@ -12,6 +12,12 @@ impl TransferProgress for P {
     fn is_cancelled(&self) -> bool { self.cancel.load(Ordering::SeqCst) }
 }
 
+struct CancelAt { last: AtomicU64, cancel_at: u64 }
+impl TransferProgress for CancelAt {
+    fn on_progress(&self, done: u64, _total: u64, _f: String) { self.last.store(done, Ordering::SeqCst); }
+    fn is_cancelled(&self) -> bool { self.last.load(Ordering::SeqCst) >= self.cancel_at }
+}
+
 #[tokio::test]
 async fn sftp_roundtrip() {
     let Ok(port) = std::env::var("ZTERM_TEST_PORT") else { eprintln!("skip: ZTERM_TEST_PORT tidak di-set"); return };
@@ -106,6 +112,30 @@ async fn sftp_roundtrip() {
     // Batal di tengah jalan
     let cancel = Arc::new(P { last: AtomicU64::new(0), cancel: AtomicBool::new(true) });
     assert!(matches!(c.download(format!("{remote}/proyek/sub/besar.bin"), dl.clone(), cancel).await, Err(zterm_core::CoreError::Cancelled)));
+
+    // Resume: batalkan setelah 1 MB, lalu lanjutkan dari .part
+    let big_size = 24 * 1024 * 1024usize;
+    let big_local = format!("{root}/big24.bin");
+    std::fs::write(&big_local, vec![9u8; big_size]).unwrap();
+    let big_remote = format!("{remote}/big24.bin");
+    c.upload_file_to(big_local, big_remote.clone()).await.unwrap();
+
+    let dl_big = format!("{root}/dl-big");
+    std::fs::create_dir_all(&dl_big).unwrap();
+    let cancel_at = Arc::new(CancelAt { last: AtomicU64::new(0), cancel_at: 1024 * 1024 });
+    assert!(matches!(c.download(big_remote.clone(), dl_big.clone(), cancel_at).await, Err(zterm_core::CoreError::Cancelled)));
+
+    let part = format!("{dl_big}/.big24.bin.part");
+    let part_len = std::fs::metadata(&part).unwrap().len();
+    assert!(part_len >= 1024 * 1024 && part_len < big_size as u64, "ukuran .part {part_len}");
+    assert!(!std::path::Path::new(&format!("{dl_big}/big24.bin")).exists(), "file final tidak boleh ada saat batal");
+
+    let resume = Arc::new(P { last: AtomicU64::new(0), cancel: AtomicBool::new(false) });
+    c.download(big_remote.clone(), dl_big.clone(), resume).await.unwrap();
+    assert_eq!(std::fs::metadata(format!("{dl_big}/big24.bin")).unwrap().len(), big_size as u64);
+    assert!(!std::path::Path::new(&part).exists(), ".part harus hilang setelah selesai");
+    assert!(!std::path::Path::new(&format!("{dl_big}/.big24.bin.part.json")).exists(), "sidecar harus hilang");
+    c.remove(big_remote).await.unwrap();
 
     c.remove(format!("{remote}/proyek")).await.unwrap();
     assert!(c.list(remote.clone()).await.unwrap().is_empty());

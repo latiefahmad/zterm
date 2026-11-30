@@ -280,7 +280,8 @@ struct TransferList: View {
             ScrollView {
                 VStack(spacing: 6) {
                     ForEach(sftp.transfers) { t in
-                        TransferRow(transfer: t) { sftp.cancel(t) }
+                        TransferRow(transfer: t, onCancel: { sftp.cancel(t) }, onRetry: { sftp.retry(t) },
+                                    onDeletePartial: { sftp.deletePartial(t) })
                             .transition(.move(edge: .top).combined(with: .opacity))
                     }
                 }
@@ -295,6 +296,8 @@ struct TransferList: View {
 struct TransferRow: View {
     let transfer: Transfer
     var onCancel: () -> Void
+    var onRetry: () -> Void
+    var onDeletePartial: () -> Void
 
     var body: some View {
         HStack(spacing: 10) {
@@ -305,6 +308,7 @@ struct TransferRow: View {
                     Text(transfer.name).font(.system(size: 12, weight: .medium)).lineLimit(1)
                     Spacer()
                     Text(statusText).font(.system(size: 11)).foregroundStyle(.secondary).monospacedDigit()
+                        .lineLimit(1).help(statusHelp)
                 }
                 ProgressView(value: transfer.fraction)
                     .progressViewStyle(.linear)
@@ -314,6 +318,12 @@ struct TransferRow: View {
             if transfer.state == .running {
                 IconButton(symbol: "xmark", help: L("Batalkan"), action: onCancel)
             } else {
+                if transfer.canRetry {
+                    IconButton(symbol: "arrow.clockwise", help: L("Coba lagi"), action: onRetry)
+                }
+                if transfer.hasPartial {
+                    IconButton(symbol: "trash", help: L("Hapus file parsial"), action: onDeletePartial)
+                }
                 PhosphorIcon(sf: icon, size: 15).foregroundStyle(color).frame(width: 28)
                     .transition(.scale.combined(with: .opacity))
             }
@@ -327,7 +337,7 @@ struct TransferRow: View {
         case .running: Theme.accent
         case .done: Color(hex: "#4ADE80")
         case .failed: .orange
-        case .cancelled: .gray
+        case .cancelled: transfer.hasPartial ? .orange : .gray
         }
     }
 
@@ -345,9 +355,14 @@ struct TransferRow: View {
             let speed = Double(transfer.done) / max(Date().timeIntervalSince(transfer.started), 0.1)
             return L("{} / {} · {}/s", transfer.done.byteString, transfer.total.byteString, UInt64(speed).byteString)
         case .done: return L("Selesai · {}", transfer.total.byteString)
-        case .failed(let m): return m
-        case .cancelled: return L("Dibatalkan")
+        case .failed(let m): return transfer.hasPartial ? L("Terputus — bisa dilanjutkan") : m
+        case .cancelled: return transfer.hasPartial ? L("Terputus — bisa dilanjutkan") : L("Dibatalkan")
         }
+    }
+
+    private var statusHelp: String {
+        if case .failed(let m) = transfer.state { return m }
+        return statusText
     }
 }
 
