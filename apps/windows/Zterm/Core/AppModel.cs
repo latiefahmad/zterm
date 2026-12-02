@@ -761,6 +761,22 @@ internal sealed class AppModel
         DataChanged();
     }
 
+    /// <summary>Tandai host impor yang sudah ada (alamat, port, dan user sama).</summary>
+    public ImportedHost[] ImportCheck(ImportedHost[] hosts)
+    {
+        if (_vault == null) return hosts;
+        try { return _vault.ImportCheck(hosts); }
+        catch (Exception e) { Flash(Errors.Text(e)); return hosts; }
+    }
+
+    /// <summary>Simpan host impor; host yang sudah ada dan sesi non-SSH dilewati.</summary>
+    public ImportReport ImportHosts(ImportedHost[] hosts)
+    {
+        var r = _vault!.ImportHosts(hosts);
+        DataChanged();
+        return r;
+    }
+
     public Host? HostById(string? id) => id == null ? null : Hosts.FirstOrDefault(h => h.Id == id);
     public SshKey? KeyById(string? id) => id == null ? null : Keys.FirstOrDefault(k => k.Id == id) ?? TeamKeys.FirstOrDefault(k => k.Id == id);
     /// <summary>Host pribadi saja (tanpa host tim).</summary>

@@ -6,6 +6,17 @@ Download versi terbaru: [Releases](https://github.com/latiefahmad/zterm/releases
 
 ---
 
+## [1.3.0] - 2026-12-03
+
+Impor host dari aplikasi SSH lain dan riwayat versi di halaman Tentang.
+
+### Baru
+
+- **Impor host** - pindahkan sesi dari PuTTY, WinSCP, MobaXterm, `~/.ssh/config`, dan CSV gaya Termius sekaligus di macOS dan Windows. Sesi non-SSH dan host duplikat dilewati; private key OpenSSH/`.ppk`, password WinSCP, dan ProxyJump ikut diimpor bila tersedia.
+- **Riwayat versi** - tautan **Riwayat versi** di footer Tentang macOS dan Windows membuka daftar perubahan semua rilis, mengikuti bahasa app. Catatan rilis Inggris kini tersedia di `CHANGELOG.en.md`.
+
+[1.3.0]: https://github.com/latiefahmad/zterm/releases/tag/v1.3.0
+
 ## [1.2.3] - 2026-11-30
 
 Unduhan SFTP file besar kini tahan putus dan bisa dilanjutkan.

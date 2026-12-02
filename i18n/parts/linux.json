@@ -158,5 +158,11 @@
  "{} host yang memakai key ini akan kehilangan key-nya.": "{} host(s) using this key will lose it.",
  "{} server · klik dua kali kartu untuk connect": "{} server(s) · double-click a card to connect",
  "{} server · {} terhubung": "{} server(s) · {} connected",
- "Buka vault": "Unlock vault"
+ "Buka vault": "Unlock vault",
+ "Di balik layar": "Behind the scenes",
+ "Hanya di perangkat ini": "On this device only",
+ "Jelajahi": "Explore",
+ "Rilis resmi": "Official release",
+ "Yang baru": "What's new",
+ "Gratis · tanpa iklan · local-first": "Free · no ads · local-first"
 }

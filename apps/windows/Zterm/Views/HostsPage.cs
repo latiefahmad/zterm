@@ -47,9 +47,11 @@ internal sealed class HostsPage : PageBase
         var eye = Ui.IconBtn(M.HideAddresses ? G.EyeOff : G.Eye, M.HideAddresses ? L.T("Tampilkan alamat host") : L.T("Sembunyikan alamat host"), () => { M.HideAddresses = !M.HideAddresses; RerenderHeader(); });
         eye.Background = Theme.Ink(0.07);
         var search = Ui.Search(L.T("Cari host, IP, tag…"), _query, q => { _query = q; Render(); }, M.EditingHost == null ? 220 : 160);
+        var import = Ui.Secondary(L.T("Impor"), G.Download, () => _ = ImportHostsDialog.Show());
+        ToolTipService.SetToolTip(import, L.T("Impor host dari PuTTY, WinSCP, MobaXterm, ssh config, atau CSV"));
         var add = Ui.Primary(L.T("Host Baru"), G.Add, () => M.Edit(HostExt.Blank()));
         ToolTipService.SetToolTip(add, L.T("Host baru (Ctrl+N)"));
-        var right = Ui.Row(8, layout, eye, search, add);
+        var right = Ui.Row(8, layout, eye, search, import, add);
         return Ui.Columns("*,Auto", 12, left, right).With(g => g.Name = "header");
     }
 

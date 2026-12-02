@@ -7,6 +7,7 @@ struct HostsView: View {
     @AppStorage(PrivacyKeys.hideAddresses) private var hideAddresses = true
     @AppStorage("hostLayout") private var layout: HostLayout = .grid
     @State private var query = ""
+    @State private var showImport = false
     @Namespace private var ns
 
     private var filtered: [Host] {
@@ -80,6 +81,7 @@ struct HostsView: View {
             }
         }
         .animation(.zterm, value: model.selection.isEmpty)
+        .sheet(isPresented: $showImport) { ImportHostsSheet() }
     }
 
     private var header: some View {
@@ -109,6 +111,16 @@ struct HostsView: View {
             .buttonStyle(SecondaryButtonStyle())
             .help(hideAddresses ? L("Tampilkan alamat host") : L("Sembunyikan alamat host"))
             SearchField(text: $query, prompt: L("Cari host, IP, tag…"))
+            ViewThatFits(in: .horizontal) {
+                Button { showImport = true } label: {
+                    PhosphorLabel(text: L("Impor"), icon: "download-simple", size: 12)
+                }
+                .buttonStyle(SecondaryButtonStyle()).fixedSize()
+                Button { showImport = true } label: {
+                    PhosphorIcon(name: "download-simple", size: 13)
+                }
+                .buttonStyle(SecondaryButtonStyle()).help(L("Impor"))
+            }
             ViewThatFits(in: .horizontal) {
                 Button { model.editingHost = .blank() } label: {
                     PhosphorLabel(text: L("Host Baru"), icon: "plus", size: 12,

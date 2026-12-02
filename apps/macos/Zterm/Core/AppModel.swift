@@ -783,6 +783,20 @@ final class AppModel {
         changed()
     }
 
+    /// Tandai host impor yang sudah ada (alamat, port, dan user sama).
+    func importCheck(_ hosts: [ImportedHost]) -> [ImportedHost] {
+        guard let vault else { return hosts }
+        return vault.importCheck(hosts: hosts)
+    }
+
+    /// Simpan host impor; host yang sudah ada dan sesi non-SSH dilewati.
+    func importHosts(_ hosts: [ImportedHost]) throws -> ImportReport {
+        guard let vault else { throw CoreError.NotFound }
+        let r = try vault.importHosts(hosts: hosts)
+        changed()
+        return r
+    }
+
     func host(id: String?) -> Host? { hosts.first { $0.id == id } }
     func key(id: String?) -> SshKey? { keys.first { $0.id == id } ?? teamKeys.first { $0.id == id } }
     /// Host pribadi saja (tanpa host tim).

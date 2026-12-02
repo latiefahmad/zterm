@@ -3,8 +3,9 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use crate::crypto::{self, Key, SALT_LEN};
+use crate::import::{self, ImportedHost, ImportReport};
 use crate::keys;
-use crate::model::{DbConnection, Host, PortForward, Record, SessionLog, Snippet, SshKey, SyncOutcome, VaultData, now_ms};
+use crate::model::{AuthMethod, DbConnection, Host, PortForward, Record, SessionLog, Snippet, SshKey, SyncOutcome, VaultData, now_ms};
 use crate::CoreError;
 
 /// Vault terbuka (sudah di-unlock). Semua perubahan langsung ditulis ke disk terenkripsi.
@@ -141,6 +142,135 @@ impl Vault {
             h.updated_at = now;
         }
         self.persist(&data)
+    }
+
+    // ---- Impor dari aplikasi lain ----
+
+    /// Tandai host impor yang sudah ada (alamat, port, dan user sama).
+    pub fn import_check(&self, hosts: Vec<ImportedHost>) -> Vec<ImportedHost> {
+        let existing = self.hosts();
+        hosts
+            .into_iter()
+            .map(|mut h| {
+                h.exists = existing.iter().any(|e| same_host(e, &h));
+                h
+            })
+            .collect()
+    }
+
+    /// Simpan host impor. Host yang sudah ada dilewati; private key dibaca dari disk
+    /// (OpenSSH atau `.ppk` tanpa passphrase) dan masuk Keychain sekali per file.
+    pub fn import_hosts(&self, hosts: Vec<ImportedHost>) -> Result<ImportReport, CoreError> {
+        const COLORS: [&str; 8] = ["#3FD0B4", "#5B9CF5", "#9D7CF2", "#F2A65A", "#F0616D", "#8BD450", "#E879C6", "#94A3B8"];
+        let mut data = self.data.lock().unwrap();
+        let mut report = ImportReport { added: 0, skipped: 0, keys_added: 0, warnings: Vec::new() };
+        let mut key_ids: std::collections::HashMap<String, Option<String>> = std::collections::HashMap::new();
+        let mut groups: Vec<Option<String>> = Vec::new();
+        let mut added: Vec<(String, Option<String>)> = Vec::new();
+        for item in hosts {
+            if item.hostname.trim().is_empty()
+                || data.hosts.iter().any(|e| !e.deleted && same_host(e, &item))
+            {
+                report.skipped += 1;
+                continue;
+            }
+            let label = if item.label.trim().is_empty() { item.hostname.clone() } else { item.label.trim().to_string() };
+            let mut key_id = None;
+            if let Some(path) = item.key_path.as_deref().filter(|p| !p.trim().is_empty()) {
+                let path = import::expand_tilde(path.trim());
+                if !key_ids.contains_key(&path) {
+                    let res = load_key(&path).and_then(|k| {
+                        let fp = k.fingerprint.clone();
+                        match data.keys.iter().find(|x| !x.deleted && x.fingerprint == fp) {
+                            Some(old) => Ok(old.id.clone()),
+                            None => {
+                                let id = k.id.clone();
+                                data.keys.push(k);
+                                report.keys_added += 1;
+                                Ok(id)
+                            }
+                        }
+                    });
+                    match res {
+                        Ok(id) => {
+                            key_ids.insert(path.clone(), Some(id));
+                        }
+                        Err(msg) => {
+                            report.warnings.push(format!("{label}: {msg}"));
+                            key_ids.insert(path.clone(), None);
+                        }
+                    }
+                }
+                key_id = key_ids.get(&path).cloned().flatten();
+            }
+            let auth = if key_id.is_some() {
+                AuthMethod::Key
+            } else if item.password.is_some() {
+                AuthMethod::Password
+            } else if item.use_agent {
+                AuthMethod::Agent
+            } else {
+                AuthMethod::Password
+            };
+            let group = item.group.clone().filter(|g| !g.trim().is_empty());
+            let gi = groups.iter().position(|g| *g == group).unwrap_or_else(|| {
+                groups.push(group.clone());
+                groups.len() - 1
+            });
+            let id = uuid::Uuid::new_v4().to_string();
+            data.hosts.push(Host {
+                id: id.clone(),
+                hostname: item.hostname.trim().to_string(),
+                label,
+                group,
+                tags: item.tags.iter().map(|t| t.trim().to_string()).filter(|t| !t.is_empty()).collect(),
+                color: COLORS[gi % COLORS.len()].to_string(),
+                port: item.port,
+                username: if item.username.trim().is_empty() { "root".into() } else { item.username.trim().to_string() },
+                auth,
+                password: item.password.clone().filter(|p| !p.is_empty()),
+                key_id,
+                agent_forwarding: false,
+                startup_snippet: None,
+                jump_host_id: None,
+                proxy: None,
+                env: Vec::new(),
+                charset: "UTF-8".into(),
+                terminal_theme: None,
+                updated_at: now_ms(),
+                deleted: false,
+            });
+            added.push((id, item.jump.clone()));
+            report.added += 1;
+        }
+        // Jump host: cocokkan dengan label lalu alamat (host baru maupun lama)
+        for (id, jump) in added {
+            let Some(jump) = jump else { continue };
+            let target = jump.rsplit_once('@').map(|(_, h)| h).unwrap_or(&jump);
+            let target = target.split(':').next().unwrap_or(target).to_lowercase();
+            let found = data
+                .hosts
+                .iter()
+                .filter(|h| !h.deleted && h.id != id)
+                .find(|h| h.label.to_lowercase() == target)
+                .or_else(|| data.hosts.iter().filter(|h| !h.deleted && h.id != id).find(|h| h.hostname.to_lowercase() == target))
+                .map(|h| h.id.clone());
+            match found {
+                Some(j) => {
+                    if let Some(h) = data.hosts.iter_mut().find(|h| h.id == id) {
+                        h.jump_host_id = Some(j);
+                    }
+                }
+                None => {
+                    let label = data.hosts.iter().find(|h| h.id == id).map(|h| h.label.clone()).unwrap_or_default();
+                    report.warnings.push(format!("{label}: jump host \"{jump}\" tidak ditemukan, atur manual di Edit"));
+                }
+            }
+        }
+        if report.added > 0 {
+            self.persist(&data)?;
+        }
+        Ok(report)
     }
 
     // ---- Sync ----
@@ -290,6 +420,23 @@ impl Vault {
             Ok(())
         })
     }
+}
+
+fn same_host(e: &Host, h: &ImportedHost) -> bool {
+    let user = if h.username.trim().is_empty() { "root" } else { h.username.trim() };
+    e.hostname.eq_ignore_ascii_case(h.hostname.trim()) && e.port == h.port && e.username == user
+}
+
+/// Baca private key dari disk: OpenSSH langsung, `.ppk` dikonversi dulu.
+fn load_key(path: &str) -> Result<SshKey, String> {
+    let bytes = fs::read(path).map_err(|_| format!("file key {path} tidak ditemukan, pasang key-nya lewat Keychain"))?;
+    let text = import::decode_text(&bytes);
+    let label = Path::new(path).file_stem().and_then(|n| n.to_str()).unwrap_or("SSH key").to_string();
+    let pem = if text.trim_start().starts_with("PuTTY-User-Key-File-") { import::ppk_to_openssh(&text)? } else { text };
+    keys::import(&label, &pem, None).map_err(|e| match e {
+        CoreError::InvalidKey { msg } => format!("key {label}: {msg}"),
+        other => other.to_string(),
+    })
 }
 
 fn active<T: Record>(list: &[T]) -> Vec<T>

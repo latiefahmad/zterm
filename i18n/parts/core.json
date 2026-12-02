@@ -186,5 +186,14 @@
  "Update Zterm ke {}?": "Update Zterm to {}?",
  "Zterm akan mengunduh pembaruan, menutup aplikasi, lalu membuka ulang.": "Zterm will download the update, close, and reopen.",
  "Lokasi Zterm tidak ditemukan": "Zterm's location wasn't found",
- "Zterm tidak bisa mengganti dirinya di lokasi ini. Pindahkan Zterm ke folder Applications lalu coba lagi.": "Zterm can't replace itself from this location. Move Zterm to Applications and try again."
+ "Zterm tidak bisa mengganti dirinya di lokasi ini. Pindahkan Zterm ke folder Applications lalu coba lagi.": "Zterm can't replace itself from this location. Move Zterm to Applications and try again.",
+ "{}: jump host \"{}\" tidak ditemukan, atur manual di Edit": "{}: jump host \"{}\" not found, set it manually in Edit",
+ "{}: file key {} tidak ditemukan, pasang key-nya lewat Keychain": "{}: key file {} not found, add the key via Keychain",
+ "format file tidak dikenali. Pakai ekspor PuTTY/WinSCP (.reg), WinSCP.ini, MobaXterm.ini/.mxtsessions, ~/.ssh/config, atau CSV": "Unrecognized file format. Use a PuTTY/WinSCP (.reg) export, WinSCP.ini, MobaXterm.ini/.mxtsessions, ~/.ssh/config, or CSV",
+ "bukan file .ppk": "not a .ppk file",
+ "key .ppk memakai passphrase; ekspor dulu ke OpenSSH lewat PuTTYgen lalu impor di Keychain": "the .ppk key uses a passphrase; export it to OpenSSH with PuTTYgen first, then import it in Keychain",
+ "jenis key .ppk {other} belum didukung; ekspor ke OpenSSH lewat PuTTYgen": "the .ppk key type {other} isn't supported yet; export it to OpenSSH with PuTTYgen",
+ "panjang key Ed25519 salah": "wrong Ed25519 key length",
+ "data key terpotong": "truncated key data",
+ "{}: key {}: {}": "{}: key {}: {}"
 }

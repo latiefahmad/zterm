@@ -284,7 +284,8 @@ internal sealed class AboutPage : PageBase
 
         var legal = Ui.Row(16,
             Ui.Plain(Ui.Text(L.T("Kebijakan Privasi"), 11.5, fg: Theme.AccentBrush), () => Ui.Open(Config.Privacy)),
-            Ui.Plain(Ui.Text(L.T("Syarat Layanan"), 11.5, fg: Theme.AccentBrush), () => Ui.Open(Config.Terms)));
+            Ui.Plain(Ui.Text(L.T("Syarat Layanan"), 11.5, fg: Theme.AccentBrush), () => Ui.Open(Config.Terms)),
+            Ui.Plain(Ui.Text(L.T("Riwayat versi"), 11.5, fg: Theme.AccentBrush), () => _ = ChangelogDialog.Show()));
         var copy = Ui.Text(L.T("© 2026 Latief Ahmad · Lisensi MIT"), 11, fg: Theme.Text3);
         var footerLeft = Ui.Col(3, legal, copy);
 

@@ -15,6 +15,7 @@ enum Links {
 
 struct AboutView: View {
     @State private var appear = false
+    @State private var showChangelog = false
 
     var body: some View {
         ScrollView {
@@ -34,6 +35,7 @@ struct AboutView: View {
         }
         .background(AnimatedBackground())
         .onAppear { withAnimation(.spring(response: 0.6, dampingFraction: 0.65)) { appear = true } }
+        .sheet(isPresented: $showChangelog) { ChangelogSheet() }
     }
 
     // MARK: Hero berbingkai terminal
@@ -169,6 +171,9 @@ struct AboutView: View {
                 HStack(spacing: 14) {
                     Link(L("Kebijakan Privasi"), destination: Links.privacy)
                     Link(L("Syarat Layanan"), destination: Links.terms)
+                    Button(L("Riwayat versi")) { showChangelog = true }
+                        .buttonStyle(.plain)
+                        .foregroundStyle(Theme.accent)
                 }
                 .font(.system(size: 11.5))
                 .tint(Theme.accent)
