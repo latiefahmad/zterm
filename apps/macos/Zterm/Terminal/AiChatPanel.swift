@@ -175,8 +175,8 @@ struct AiChatPanel: View {
                 .frame(minHeight: 58, maxHeight: 120)
                 .background(Theme.field, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(Theme.cardStroke))
-                .onKeyPress(.return) { press in
-                    if press.modifiers.contains(.shift) { return .ignored }
+                .onKeyPress(.return) {
+                    if NSEvent.modifierFlags.contains(.shift) { return .ignored }
                     send()
                     return .handled
                 }
