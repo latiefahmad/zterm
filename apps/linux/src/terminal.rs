@@ -23,6 +23,8 @@ pub struct Session {
     jump: Option<Host>,
     run: Option<String>,
     pub term: vte::Terminal,
+    /// Percakapan AI tab ini; hanya di memori.
+    pub chat: Rc<RefCell<crate::ai_chat::ChatState>>,
     banner: adw::Banner,
     page: RefCell<Option<adw::TabPage>>,
     temp_files: RefCell<Vec<PathBuf>>,
@@ -129,6 +131,7 @@ impl Session {
 
     /// Dipanggil saat tab ditutup.
     pub fn terminate(&self) {
+        crate::ai_chat::cancel(&mut self.chat.borrow_mut());
         if self.running.replace(false) {
             self.finish_log(None);
         }
@@ -215,6 +218,7 @@ fn open(ctx: &Ctx, host: Host, key: Option<SshKey>, jump: Option<Host>, run: Opt
         jump,
         run,
         term: term.clone(),
+        chat: Rc::new(RefCell::new(crate::ai_chat::ChatState::default())),
         banner: banner.clone(),
         page: RefCell::new(None),
         temp_files: RefCell::new(Vec::new()),

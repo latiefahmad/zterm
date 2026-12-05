@@ -190,6 +190,36 @@ pub struct DbConnection {
     pub deleted: bool,
 }
 
+/// Setelan penyedia AI. Disimpan di dalam vault terenkripsi, termasuk kunci API.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct AiSettings {
+    /// `anthropic` atau `openai` (OpenAI-compatible).
+    #[serde(default)]
+    pub provider: String,
+    /// URL dasar; kosong memakai bawaan penyedia.
+    #[serde(default)]
+    pub base_url: String,
+    #[serde(default)]
+    pub model: String,
+    /// Kunci API. Tidak pernah dikirim ke UI dalam bentuk utuh.
+    #[serde(default)]
+    pub api_key: String,
+    /// Waktu ubah terakhir, untuk penggabungan vault dari perangkat lain.
+    #[serde(default)]
+    pub updated_at: i64,
+}
+
+/// Setelan AI untuk ditampilkan di UI — tanpa kunci API.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct AiSettingsView {
+    /// `anthropic` atau `openai`; `anthropic` bila belum diatur.
+    pub provider: String,
+    pub base_url: String,
+    pub model: String,
+    /// Kunci API sudah tersimpan di vault.
+    pub has_key: bool,
+}
+
 /// Isi vault yang dienkripsi.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct VaultData {
@@ -207,6 +237,9 @@ pub struct VaultData {
     pub databases: Vec<DbConnection>,
     #[serde(default)]
     pub account_email: Option<String>,
+    /// Setelan penyedia AI beserta kunci API (ikut tersinkron lewat vault).
+    #[serde(default)]
+    pub ai: Option<AiSettings>,
     /// Pasangan kunci untuk Tim (dibuat sekali, ikut tersinkron ke perangkat sendiri).
     #[serde(default)]
     pub identity: Option<crate::team::Identity>,

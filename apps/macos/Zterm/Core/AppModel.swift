@@ -92,8 +92,17 @@ final class AppModel {
     /// Sesi yang sheet pratinjau "Konteks untuk AI" sedang tampilkan.
     var aiContextSession: TerminalSession?
     /// Panel Info server (spesifikasi & grafik) untuk host di tab aktif.
-    var showServerInfo = false { didSet { syncServerStats() } }
+    var showServerInfo = false {
+        didSet {
+            if showServerInfo { showAiChat = false }
+            syncServerStats()
+        }
+    }
     var serverStats: ServerStats?
+    /// Panel chat AI untuk tab aktif. Hanya satu panel kanan yang tampil.
+    var showAiChat = false {
+        didSet { if showAiChat { showServerInfo = false } }
+    }
     let dashboard = DashboardModel()
     let admin = AdminModel()
     let backups = BackupModel()
@@ -503,6 +512,8 @@ final class AppModel {
         teams = []; teamKeys = []; teamInvites = []; teamError = nil
         sessions = []
         activeSessionID = nil
+        showAiChat = false
+        showServerInfo = false
         vault = nil
         hosts = []; keys = []; snippets = []; forwards = []; logs = []; databases = []
         dbWorkspace = nil
@@ -1004,6 +1015,49 @@ final class AppModel {
 
     func openAiContext(for session: TerminalSession) {
         aiContextSession = session
+    }
+
+    // MARK: AI
+
+    /// Setelan AI dari vault, tanpa kunci API.
+    var aiSettings: AiSettingsView {
+        vault?.aiSettings() ?? AiSettingsView(provider: "anthropic", baseUrl: "", model: "", hasKey: false)
+    }
+
+    var aiReady: Bool {
+        let s = aiSettings
+        return s.hasKey && !s.model.trimmingCharacters(in: .whitespaces).isEmpty
+    }
+
+    /// Simpan penyedia, URL dasar, dan model. Kunci API dipertahankan bila penyedia sama.
+    @discardableResult
+    func saveAiSettings(provider: String, baseUrl: String, model: String) -> Bool {
+        guard let vault else { flash(L("Vault terkunci")); return false }
+        do {
+            try vault.setAiSettings(provider: provider, baseUrl: baseUrl, model: model)
+            return true
+        } catch {
+            flash(error.ztermMessage)
+            return false
+        }
+    }
+
+    @discardableResult
+    func saveAiApiKey(_ key: String?) -> Bool {
+        guard let vault else { flash(L("Vault terkunci")); return false }
+        do {
+            try vault.setAiApiKey(key: key)
+            return true
+        } catch {
+            flash(error.ztermMessage)
+            return false
+        }
+    }
+
+    /// Streaming jawaban AI; vault tetap privat di model.
+    func streamAi(messages: [ChatMessage], context: String?, sink: AiStreamSink) async throws -> String {
+        guard let vault else { throw AiChatUnavailable.locked }
+        return try await aiChatStream(vault: vault, messages: messages, context: context, sink: sink)
     }
 
     /// View terminal dari tab yang sedang tampil (nil jika di daftar host).

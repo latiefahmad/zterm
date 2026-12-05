@@ -28,6 +28,8 @@ internal sealed class TerminalSession
     public Status State { get; private set; } = Status.Connecting;
     public int? ExitCode { get; private set; }
     public WebView2 View { get; }
+    /// <summary>Percakapan AI untuk tab ini; hanya di memori.</summary>
+    public AiChat Chat { get; }
     public event Action? Changed;
 
     private readonly SshKey? _key;
@@ -52,6 +54,7 @@ internal sealed class TerminalSession
         Title = host.Title();
         ThemeId = host.TerminalTheme;
         _dq = DispatcherQueue.GetForCurrentThread();
+        Chat = new AiChat(_dq);
         View = new WebView2 { DefaultBackgroundColor = Theme.Hex(TerminalThemes.Get(ThemeId).Bg) };
         // Klik / fokus di panel split menjadikannya tab aktif
         View.GotFocus += (s, e) => _model.FocusPane(Id);
@@ -377,6 +380,7 @@ internal sealed class TerminalSession
     {
         if (_terminated) return;
         _terminated = true;
+        Chat.Stop();
         Kill();
         try { View.Close(); } catch { }
     }

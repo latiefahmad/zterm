@@ -21,6 +21,8 @@ final class TerminalSession: Identifiable {
     var status: Status = .connecting
     /// Saran perintah saat mengetik.
     let autocomplete: Autocomplete
+    /// Percakapan AI untuk tab ini; hanya di memori.
+    let aiChat = AiChat()
 
     @ObservationIgnored private let key: SshKey?
     @ObservationIgnored private let jump: Host?
@@ -138,6 +140,7 @@ final class TerminalSession: Identifiable {
     }
 
     func terminate() {
+        aiChat.stop()
         if case .disconnected = status {} else {
             view.terminate()
             model?.logEnd(logID, code: nil)

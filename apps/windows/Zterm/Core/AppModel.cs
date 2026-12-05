@@ -85,12 +85,47 @@ internal sealed class AppModel
     public bool ShowServerInfo { get; private set; }
     public ServerStats? ServerStats { get; private set; }
 
+    /// <summary>Panel chat AI untuk tab aktif. Hanya satu panel kanan yang tampil.</summary>
+    public bool ShowAiChat { get; private set; }
+
     public void ToggleServerInfo(bool? show = null)
     {
         ShowServerInfo = show ?? !ShowServerInfo;
+        if (ShowServerInfo) ShowAiChat = false;
         SyncServerStats();
         Raise("serverinfo");
+        Raise("aichat");
     }
+
+    public void ToggleAiChat(bool? show = null)
+    {
+        ShowAiChat = show ?? !ShowAiChat;
+        if (ShowAiChat)
+        {
+            ShowServerInfo = false;
+            SyncServerStats();
+        }
+        Raise("aichat");
+        Raise("serverinfo");
+    }
+
+    /// <summary>Setelan AI dari vault, tanpa kunci API.</summary>
+    public AiSettingsView AiConfig => _vault?.AiSettings() ?? new AiSettingsView("anthropic", "", "", false);
+    public bool AiReady => AiConfig is { HasKey: true } s && !string.IsNullOrWhiteSpace(s.Model);
+
+    public void SaveAiSettings(string provider, string baseUrl, string model)
+    {
+        _vault?.SetAiSettings(provider, baseUrl, model);
+        Raise("ai");
+    }
+
+    public void SaveAiApiKey(string? key)
+    {
+        _vault?.SetAiApiKey(key);
+        Raise("ai");
+    }
+
+    public Vault RequireVault() => _vault ?? throw new InvalidOperationException("Vault terkunci");
 
     /// <summary>Hubungkan / putus panel Info server mengikuti tab aktif.</summary>
     public void SyncServerStats()
@@ -432,6 +467,8 @@ internal sealed class AppModel
         _syncCts?.Cancel();
         Sessions.Clear();
         ActiveSessionId = null;
+        ShowAiChat = false;
+        ShowServerInfo = false;
         _vault = null;
         Hosts = []; Keys = []; Snippets = []; Forwards = []; Logs = []; Databases = [];
         Teams = []; TeamKeys = []; TeamInvites = []; TeamError = null;

@@ -25,6 +25,7 @@ extension Error {
         case .Docker(let msg): return Lmsg(msg.prefix(1).uppercased() + msg.dropFirst())
         case .Stack(let msg): return Lmsg(msg.prefix(1).uppercased() + msg.dropFirst())
         case .Server(let msg): return Lmsg(msg.prefix(1).uppercased() + msg.dropFirst())
+        case .Ai(let msg): return "AI: " + Lmsg(msg.prefix(1).uppercased() + msg.dropFirst())
         }
     }
 }

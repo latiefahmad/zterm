@@ -4,13 +4,14 @@ use adw::prelude::*;
 use gtk::{gio, glib};
 
 use crate::ctx::{App, Ctx};
-use crate::{about, hosts, icons, keychain, onboarding, snippets, terminal, theme};
+use crate::{about, ai_chat, hosts, icons, keychain, onboarding, settings, snippets, terminal, theme};
 
 /// Halaman sidebar MVP: (id, judul, ikon Phosphor).
-const SECTIONS: [(&str, &str, &str); 4] = [
+const SECTIONS: [(&str, &str, &str); 5] = [
     ("hosts", "Hosts", "hard-drives"),
     ("keychain", "Keychain", "key"),
     ("snippets", "Snippets", "brackets-curly"),
+    ("settings", "Pengaturan", "gear-six"),
     ("about", "Tentang", "info"),
 ];
 
@@ -107,6 +108,7 @@ fn build_main(ctx: &Ctx) -> gtk::Widget {
     ctx.pages.add_named(&hosts::build(ctx), Some("hosts"));
     ctx.pages.add_named(&keychain::build(ctx), Some("keychain"));
     ctx.pages.add_named(&snippets::build(ctx), Some("snippets"));
+    ctx.pages.add_named(&settings::build(ctx), Some("settings"));
     ctx.pages.add_named(&about::build(ctx), Some("about"));
     // Sorot baris sidebar sesuai halaman
     let l = list.clone();
@@ -154,12 +156,44 @@ fn build_main(ctx: &Ctx) -> gtk::Widget {
         popover.connect_show(move |_| fill_snippet_popover(&c, &pop));
     }
     header.pack_end(&snippet_btn);
+
+    // Tombol & panel chat AI (panel kanan, hanya satu tab terminal).
+    let chat_btn = gtk::ToggleButton::builder().tooltip_text(tr!("Chat AI")).build();
+    chat_btn.set_child(Some(&icons::image("sparkle", 18)));
+    chat_btn.add_css_class("flat");
+    header.pack_end(&chat_btn);
+
+    let panel = ai_chat::build(ctx);
+    {
+        let c = ctx.clone();
+        let p = panel.clone();
+        chat_btn.connect_toggled(move |b| {
+            if b.is_active() && terminal::active_session(&c).is_none() {
+                b.set_active(false);
+                return;
+            }
+            p.set_visible(b.is_active());
+            if b.is_active() {
+                p.refresh(&c);
+            }
+        });
+        let b = chat_btn.clone();
+        panel.on_close(move || b.set_active(false));
+    }
     // Tombol snippet hanya untuk tab terminal
     let b = snippet_btn.clone();
     let c = ctx.clone();
+    let chat = chat_btn.clone();
+    let p = panel.clone();
     ctx.tabs.connect_selected_page_notify(move |_| {
-        b.set_sensitive(terminal::active_session(&c).is_some());
-        if let Some(s) = terminal::active_session(&c) {
+        let active = terminal::active_session(&c);
+        b.set_sensitive(active.is_some());
+        if active.is_none() && chat.is_active() {
+            chat.set_active(false);
+        } else if chat.is_active() {
+            p.refresh(&c);
+        }
+        if let Some(s) = active {
             s.term.grab_focus();
         }
     });
@@ -167,7 +201,12 @@ fn build_main(ctx: &Ctx) -> gtk::Widget {
 
     let content = adw::ToolbarView::new();
     content.add_top_bar(&header);
-    content.set_content(Some(&ctx.tabs));
+    ctx.tabs.set_hexpand(true);
+    ctx.tabs.set_vexpand(true);
+    let body = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+    body.append(&ctx.tabs);
+    body.append(panel.widget());
+    content.set_content(Some(&body));
 
     let split = adw::OverlaySplitView::builder()
         .sidebar(&sidebar_view)
@@ -240,6 +279,8 @@ fn install_shortcuts(app: &adw::Application, ctx: &Ctx) {
     add("lock", &["<Control><Shift>l"], Box::new(move || if u() { onboarding::lock(&c) }));
     let (c, u) = (ctx.clone(), unlocked.clone());
     add("new-host", &["<Control><Shift>n"], Box::new(move || if u() { crate::editor::open(&c, None) }));
+    let (c, u) = (ctx.clone(), unlocked.clone());
+    add("preferences", &["<Control>comma"], Box::new(move || if u() { c.show_page("settings") }));
     let (c, u) = (ctx.clone(), unlocked.clone());
     add("close-tab", &["<Control><Shift>w"], Box::new(move || {
         if u() {

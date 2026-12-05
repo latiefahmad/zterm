@@ -3,6 +3,7 @@
 #[macro_use]
 mod i18n;
 mod about;
+mod ai_chat;
 mod ai_context;
 mod config;
 mod ctx;
@@ -12,6 +13,7 @@ mod icons;
 mod keychain;
 mod onboarding;
 mod page;
+mod settings;
 mod snippets;
 mod terminal;
 mod theme;

@@ -121,6 +121,7 @@ internal static class Errors
         CoreException.Docker dk => L.Msg(Cap(dk.msg)),
         CoreException.Stack st => L.Msg(Cap(st.msg)),
         CoreException.Server sv => L.Msg(Cap(sv.msg)),
+        CoreException.Ai ai => "AI: " + L.Msg(Cap(ai.msg)),
         _ => L.Msg(e.Message)
     };
 

@@ -72,6 +72,10 @@ const CSS: &str = r#"
   background: alpha(@view_fg_color, .06);
 }
 .zterm-chip.online { background: alpha(#4ADE80, .12); color: #22A85A; }
+/* Panel chat AI */
+.zterm-ai-panel { border-left: 1px solid alpha(@view_fg_color, .10); background: alpha(@view_fg_color, .02); }
+.zterm-bubble-user { padding: 8px 11px; border-radius: 10px; background: alpha(#3FD0B4, .16); }
+.zterm-bubble-ai { padding: 9px 11px; border-radius: 10px; background: alpha(@view_fg_color, .04); border: 1px solid alpha(@view_fg_color, .10); }
 .zterm-group { font-weight: 700; font-size: 11px; letter-spacing: 1.2px; opacity: .48; margin-top: 8px; }
 .zterm-mono { font-family: monospace; }
 .zterm-pubkey { font-family: monospace; font-size: 11px; padding: 10px; border-radius: 10px; background: alpha(@view_fg_color, .06); }

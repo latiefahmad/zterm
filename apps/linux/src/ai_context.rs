@@ -109,7 +109,7 @@ pub fn open(session: &Rc<Session>) {
 }
 
 /// Ambil teks terminal (termasuk scrollback), lalu olah di core.
-fn prepare(session: &Session) -> Result<AiContext, glib::Error> {
+pub(crate) fn prepare(session: &Session) -> Result<AiContext, glib::Error> {
     let stream = gio::MemoryOutputStream::new_resizable();
     session
         .term

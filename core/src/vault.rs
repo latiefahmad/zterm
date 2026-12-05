@@ -5,7 +5,7 @@ use std::sync::{Arc, Mutex};
 use crate::crypto::{self, Key, SALT_LEN};
 use crate::import::{self, ImportedHost, ImportReport};
 use crate::keys;
-use crate::model::{AuthMethod, DbConnection, Host, PortForward, Record, SessionLog, Snippet, SshKey, SyncOutcome, VaultData, now_ms};
+use crate::model::{AiSettings, AiSettingsView, AuthMethod, DbConnection, Host, PortForward, Record, SessionLog, Snippet, SshKey, SyncOutcome, VaultData, now_ms};
 use crate::CoreError;
 
 /// Vault terbuka (sudah di-unlock). Semua perubahan langsung ditulis ke disk terenkripsi.
@@ -295,8 +295,20 @@ impl Vault {
 
         let mut data = self.data.lock().unwrap();
         let protected = crate::team::protect_owner(&mut data.teams, &mut remote.teams);
+        // Setelan AI tidak memakai record bertanda waktu per item; versi terbaru menang.
+        let remote_ai_ts = remote.ai.as_ref().map(|a| a.updated_at).unwrap_or(0);
+        let local_ai_ts = data.ai.as_ref().map(|a| a.updated_at).unwrap_or(0);
+        let mut ai_changed = false;
+        let mut ai_remote_outdated = false;
+        if remote_ai_ts > local_ai_ts {
+            data.ai = remote.ai.clone();
+            ai_changed = true;
+        } else if local_ai_ts > remote_ai_ts {
+            ai_remote_outdated = true;
+        }
         let mut results = vec![
             protected,
+            (ai_changed, ai_remote_outdated),
             merge_records(&mut data.hosts, remote.hosts),
             merge_records(&mut data.keys, remote.keys),
             merge_records(&mut data.snippets, remote.snippets),
@@ -326,6 +338,107 @@ impl Vault {
         let mut data = self.data.lock().unwrap();
         data.account_email = email;
         self.persist(&data)
+    }
+
+    /// Setelan penyedia AI untuk UI. Kunci API hanya dilaporkan ada/tidak.
+    pub fn ai_settings(&self) -> AiSettingsView {
+        let data = self.data.lock().unwrap();
+        let s = data.ai.clone().unwrap_or_default();
+        AiSettingsView {
+            provider: if s.provider.is_empty() { "anthropic".into() } else { s.provider },
+            base_url: s.base_url,
+            model: s.model,
+            has_key: !s.api_key.is_empty(),
+        }
+    }
+
+    /// Simpan penyedia, URL dasar, dan model. Kunci API dipertahankan bila penyedia sama.
+    pub fn set_ai_settings(&self, provider: String, base_url: String, model: String) -> Result<(), CoreError> {
+        let provider = provider.trim().to_ascii_lowercase();
+        if provider != "anthropic" && provider != "openai" {
+            return Err(CoreError::Ai { msg: "penyedia AI tidak dikenal".into() });
+        }
+        let model = model.trim().to_string();
+        if model.is_empty() {
+            return Err(CoreError::Ai { msg: "nama model wajib diisi".into() });
+        }
+        let base_url = normalize_base_url(&base_url)?;
+        self.mutate(|d| {
+            let old = d.ai.clone().unwrap_or_default();
+            let keep_key = old.provider == provider;
+            d.ai = Some(AiSettings {
+                provider,
+                base_url,
+                model,
+                api_key: if keep_key { old.api_key } else { String::new() },
+                updated_at: now_ms(),
+            });
+            Ok(())
+        })
+    }
+
+    /// Simpan atau hapus kunci API. `None` atau string kosong menghapus kunci.
+    pub fn set_ai_api_key(&self, key: Option<String>) -> Result<(), CoreError> {
+        let key = key.unwrap_or_default().trim().to_string();
+        self.mutate(|d| {
+            let mut s = d.ai.clone().unwrap_or_default();
+            if s.provider.is_empty() {
+                s.provider = "anthropic".into();
+            }
+            s.api_key = key;
+            s.updated_at = now_ms();
+            d.ai = Some(s);
+            Ok(())
+        })
+    }
+}
+
+/// Setelan lengkap (termasuk kunci) hanya untuk dipakai di dalam core.
+pub(crate) fn ai_config(vault: &Vault) -> Result<AiSettings, CoreError> {
+    let mut s = vault.data.lock().unwrap().ai.clone().unwrap_or_default();
+    if s.provider.is_empty() || s.model.is_empty() {
+        return Err(CoreError::Ai { msg: "atur penyedia AI dulu di halaman Asisten AI".into() });
+    }
+    if s.api_key.is_empty() {
+        return Err(CoreError::Ai { msg: "kunci API belum diisi".into() });
+    }
+    // Data dari perangkat lain bisa saja lebih lama; jangan percaya URL-nya.
+    s.base_url = normalize_base_url(&s.base_url)?;
+    Ok(s)
+}
+
+/// Rapikan URL dasar dan tolak HTTP biasa ke host publik (kunci API bisa bocor).
+fn normalize_base_url(raw: &str) -> Result<String, CoreError> {
+    let url = raw.trim().trim_end_matches('/').to_string();
+    if url.is_empty() {
+        return Ok(url);
+    }
+    if !url.starts_with("https://") && !is_local_http(&url) {
+        return Err(CoreError::Ai { msg: "URL dasar harus memakai https (http hanya untuk host lokal)".into() });
+    }
+    Ok(url)
+}
+
+fn is_local_http(url: &str) -> bool {
+    use std::net::IpAddr;
+    let Some(rest) = url.strip_prefix("http://") else { return false };
+    let authority = rest.split('/').next().unwrap_or("");
+    // Tolak userinfo; parser host di bawah sengaja sederhana.
+    if authority.contains('@') {
+        return false;
+    }
+    let host = if let Some(v6) = authority.strip_prefix('[') {
+        v6.split(']').next().unwrap_or("")
+    } else {
+        authority.split(':').next().unwrap_or("")
+    };
+    if host.eq_ignore_ascii_case("localhost") {
+        return true;
+    }
+    match host.parse::<IpAddr>() {
+        Ok(IpAddr::V4(ip)) => ip.is_private() || ip.is_loopback() || ip.is_link_local() || ip.is_unspecified(),
+        Ok(IpAddr::V6(ip)) => ip.is_loopback() || ip.is_unspecified() || ip.is_unicast_link_local(),
+        Err(_) => false,
     }
 }
 
@@ -704,5 +817,64 @@ mod tests {
         Vault::create(path.clone(), "cukupkuat".into()).unwrap();
         assert!(matches!(Vault::create(path.clone(), "cukupkuat".into()), Err(CoreError::AlreadyExists)));
         fs::remove_file(path).ok();
+    }
+
+    #[test]
+    fn ai_settings_roundtrip_and_key_scope() {
+        let path = tmp_path("ai");
+        let v = Vault::create(path.clone(), "rahasia123".into()).unwrap();
+        assert!(v.ai_settings().provider == "anthropic" && !v.ai_settings().has_key);
+
+        v.set_ai_settings("anthropic".into(), String::new(), "claude-sonnet-4-5".into()).unwrap();
+        v.set_ai_api_key(Some("sk-ant-test".into())).unwrap();
+        let s = v.ai_settings();
+        assert_eq!(s.provider, "anthropic");
+        assert_eq!(s.model, "claude-sonnet-4-5");
+        assert!(s.has_key);
+
+        // Model berubah pada penyedia sama: kunci dipertahankan.
+        v.set_ai_settings("anthropic".into(), String::new(), "claude-haiku-4-5".into()).unwrap();
+        assert!(v.ai_settings().has_key);
+
+        // Penyedia berganti: kunci lama dibuang.
+        v.set_ai_settings("openai".into(), "https://api.openai.com/v1".into(), "gpt-5".into()).unwrap();
+        assert!(!v.ai_settings().has_key);
+
+        v.set_ai_api_key(Some("sk-openai".into())).unwrap();
+        assert!(v.ai_settings().has_key);
+        v.set_ai_api_key(None).unwrap();
+        assert!(!v.ai_settings().has_key);
+
+        let reopened = Vault::unlock(path.clone(), "rahasia123".into()).unwrap();
+        assert_eq!(reopened.ai_settings().provider, "openai");
+        assert_eq!(reopened.ai_settings().model, "gpt-5");
+        fs::remove_file(path).ok();
+    }
+
+    #[test]
+    fn ai_base_url_requires_tls_except_private_hosts() {
+        for ok in [
+            "",
+            "https://api.example.com",
+            "http://localhost:8080",
+            "http://127.0.0.1:11434/v1",
+            "http://10.1.2.3",
+            "http://192.168.1.2",
+            "http://172.20.0.1",
+            "http://[::1]:8080",
+        ] {
+            assert!(normalize_base_url(ok).is_ok(), "harus diterima: {ok}");
+        }
+        for bad in [
+            "http://api.example.com",
+            "ftp://localhost",
+            "http://10.evil.com",
+            "http://192.168.evil.com",
+            "http://172.16.evil.com",
+            "http://127.0.0.1.evil.com",
+            "http://user@127.0.0.1",
+        ] {
+            assert!(normalize_base_url(bad).is_err(), "harus ditolak: {bad}");
+        }
     }
 }

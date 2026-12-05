@@ -23,6 +23,13 @@ struct MainView: View {
                     TerminalPanes()
                 }
                 .animation(.zterm, value: model.activeSessionID)
+                    if model.showAiChat, let session = model.activeSession {
+                        Divider()
+                        AiChatPanel(session: session)
+                            .frame(width: 340)
+                            .id(session.id)
+                            .transition(.move(edge: .trailing).combined(with: .opacity))
+                    }
                     if let stats = model.serverStats, model.activeSessionID != nil {
                         Divider()
                         ServerInfoPanel(stats: stats)
@@ -32,6 +39,7 @@ struct MainView: View {
                     }
                 }
                 .animation(.zterm, value: model.serverStats?.host.id)
+                .animation(.zterm, value: model.showAiChat)
             }
             .background(Theme.bg)
             .toolbarBackground(.hidden, for: .windowToolbar)
@@ -438,6 +446,23 @@ struct TabStrip: View {
             .buttonStyle(.plain)
             .help(L("Terminal lokal (⇧⌘T)"))
             Spacer(minLength: 0)
+            if model.activeSession != nil {
+                Button {
+                    withAnimation(.zterm) { model.showAiChat.toggle() }
+                } label: {
+                    PhosphorLabel(text: L("Chat AI"), icon: "sparkle", size: 13,
+                                  tint: model.showAiChat ? Theme.accent : .secondary)
+                        .font(.system(size: 12, weight: model.showAiChat ? .semibold : .regular))
+                        .padding(.horizontal, 9).frame(height: 26)
+                        .background(model.showAiChat ? Theme.accent.opacity(0.16) : .clear, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                        .foregroundStyle(model.showAiChat ? Theme.accent : .secondary)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help(L("Tanya AI tentang terminal ini"))
+                .keyboardShortcut("j", modifiers: [.command, .shift])
+                .transition(.opacity.combined(with: .scale(scale: 0.9)))
+            }
             if let s = model.activeSession, !s.isLocal {
                 Button {
                     withAnimation(.zterm) { model.showServerInfo.toggle() }

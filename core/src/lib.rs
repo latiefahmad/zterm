@@ -6,6 +6,7 @@
 //! - [`crypto`] : primitif enkripsi & format file
 
 mod admin;
+mod ai_chat;
 mod ai_context;
 mod backup;
 mod changelog;
@@ -26,6 +27,7 @@ mod team;
 mod vault;
 
 pub use admin::{cron_describe, cron_valid, AdminSystem, CronJob, CronLine, LogChunk, LogSource, ServerProcess, ServerAdmin, ServiceUnit};
+pub use ai_chat::{ai_chat_stream, AiStreamSink, ChatMessage};
 pub use ai_context::{prepare_ai_context, AiContext};
 pub use backup::{backup_database, backup_extension, backup_supported, drive_upload_backup, restore_database, BackupResult};
 pub use changelog::{changelog, ChangelogItem, ChangelogRelease, ChangelogSection};
@@ -33,7 +35,7 @@ pub use error::CoreError;
 pub use import::{import_detect, import_parse, ImportFormat, ImportReport, ImportScan, ImportedHost};
 pub use docker::{ComposeProject, DockerClient, DockerContainer, DockerDetail, DockerImage, DockerInfo, DockerNetwork, DockerPort, DockerStat, DockerVolume};
 pub use db::{DbFilter, DbSession, DbTable, QueryResult};
-pub use model::{AuthMethod, DbConnection, DbEngine, EnvVar, ForwardKind, Host, HostProxy, PortForward, ProxyKind, SessionLog, Snippet, SshKey, SyncOutcome};
+pub use model::{AiSettingsView, AuthMethod, DbConnection, DbEngine, EnvVar, ForwardKind, Host, HostProxy, PortForward, ProxyKind, SessionLog, Snippet, SshKey, SyncOutcome};
 pub use proxy::proxy_stdio;
 pub use remote_run::{run_remote, RemoteRun};
 pub use server_info::{DiskInfo, ServerInfo, ServerMonitor, ServerSample};

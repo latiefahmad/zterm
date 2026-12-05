@@ -49,8 +49,8 @@ internal sealed class ShellPage : Grid
     private readonly Grid _content = new();
     private readonly Grid _terminals = new();
     private readonly Border _inspector = new() { Width = 392 };
-    private readonly Border _serverPanel = new() { Visibility = Visibility.Collapsed };
-    private ServerStats? _shownStats;
+    private readonly Border _sidePanel = new() { Visibility = Visibility.Collapsed };
+    private string? _shownSide;
     private readonly Border _toast = new()
     {
         HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Bottom,
@@ -70,11 +70,11 @@ internal sealed class ShellPage : Grid
         ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
         SetColumn(_sidebar, 0);
-        var body = new Grid { Children = { _content, _terminals, _serverPanel } };
+        var body = new Grid { Children = { _content, _terminals, _sidePanel } };
         body.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         body.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         SetColumnSpan(_content, 2);
-        SetColumn(_serverPanel, 1);
+        SetColumn(_sidePanel, 1);
         var main = Ui.Rows("Auto,*", 0, _tabStrip, body);
         SetColumn(main, 1);
         SetColumn(_inspector, 2);
@@ -145,14 +145,15 @@ internal sealed class ShellPage : Grid
         switch (what)
         {
             case "theme": Retheme(); break;
-            case "nav": RenderSidebar(); RenderTabs(); RenderContent(); break;
+            case "nav": RenderSidebar(); RenderTabs(); RenderContent(); RenderSidePanel(); break;
             case "data": case "sync": case "update": RenderSidebar(); RenderTabs(); break;
             case "update-progress":
                 _updateBar?.SetTarget(M.UpdateProgress);
                 if (_updateStatus != null) _updateStatus.Text = M.UpdateStatus ?? L.T("Mengunduh pembaruan…");
                 break;
-            case "sessions": SyncTerminals(); RenderTabs(); RenderContent(); M.SyncServerStats(); RenderServerPanel(); break;
-            case "serverinfo": RenderTabs(); RenderServerPanel(); break;
+            case "sessions": SyncTerminals(); RenderTabs(); RenderContent(); M.SyncServerStats(); RenderSidePanel(); break;
+            case "serverinfo": RenderTabs(); RenderSidePanel(); break;
+            case "aichat": RenderTabs(); RenderSidePanel(); break;
             case "session": RenderTabs(); break;
             case "editing": RenderInspector(); break;
             case "toast": RenderToast(); break;
@@ -341,6 +342,16 @@ internal sealed class ShellPage : Grid
             HorizontalScrollMode = ScrollMode.Enabled, VerticalScrollMode = ScrollMode.Disabled
         };
         var right = Ui.Row(6);
+        if (M.ActiveSession != null)
+        {
+            var chatOn = M.ShowAiChat;
+            var chat = Ui.Plain(Ui.Row(6, Ui.Icon(G.Chat, 12, chatOn ? Theme.AccentBrush : Theme.Text2),
+                Ui.Text(L.T("Chat AI"), 12, chatOn ? Microsoft.UI.Text.FontWeights.SemiBold : Microsoft.UI.Text.FontWeights.Normal, chatOn ? Theme.AccentBrush : Theme.Text2)),
+                () => M.ToggleAiChat(), new Thickness(10, 5, 10, 5));
+            if (chatOn) chat.Background = Theme.Brush(Theme.Accent, 0.14);
+            ToolTipService.SetToolTip(chat, L.T("Tanya AI tentang terminal ini"));
+            right.Children.Add(chat);
+        }
         if (M.ActiveSession is { IsLocal: false })
         {
             var on = M.ShowServerInfo;
@@ -506,14 +517,26 @@ internal sealed class ShellPage : Grid
 
     // MARK: Konten
 
-    private void RenderServerPanel()
+    private void RenderSidePanel()
     {
-        var st = M.ActiveSessionId != null ? M.ServerStats : null;
-        if (st == _shownStats) return;
-        _shownStats = st;
-        _serverPanel.Child = st == null ? null : new ServerInfoPanel(st);
-        _serverPanel.Visibility = st == null ? Visibility.Collapsed : Visibility.Visible;
-        if (st != null) Ui.StaggerIn(_serverPanel, 0);
+        var session = M.ActiveSession;
+        UIElement? content = null;
+        string? key = null;
+        if (M.ShowAiChat && session != null)
+        {
+            key = "chat:" + session.Id;
+            content = new AiChatPanel(session);
+        }
+        else if (M.ShowServerInfo && M.ActiveSessionId != null && M.ServerStats is { } st)
+        {
+            key = "server:" + st.Host.Id;
+            content = new ServerInfoPanel(st);
+        }
+        if (key == _shownSide) return;
+        _shownSide = key;
+        _sidePanel.Child = content;
+        _sidePanel.Visibility = content == null ? Visibility.Collapsed : Visibility.Visible;
+        if (content != null) Ui.StaggerIn(_sidePanel, 0);
     }
 
     private readonly List<UIElement> _splitChrome = [];

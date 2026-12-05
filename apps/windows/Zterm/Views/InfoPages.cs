@@ -164,7 +164,7 @@ internal sealed class AccountPage : PageBase
 {
     private readonly StackPanel _body = Ui.Col(18);
 
-    public AccountPage() : base("data", "sync")
+    public AccountPage() : base("data", "sync", "ai")
     {
         Children.Add(Ui.Scroll(_body));
         Render();
@@ -229,6 +229,9 @@ internal sealed class AccountPage : PageBase
         var lockBtn = Ui.Secondary(L.T("Kunci vault sekarang  (Ctrl+Shift+L)"), G.Lock, M.Lock).With(b => b.HorizontalAlignment = HorizontalAlignment.Left);
         _body.Children.Add(Ui.Card(Ui.Col(12, Ui.Text(L.T("Keamanan"), 15, FontWeights.SemiBold), helloRow, lockBtn), 18, 14));
 
+        // Asisten AI
+        _body.Children.Add(AiCard());
+
         // Bahasa
         var langBox = new ComboBox { MinWidth = 200 };
         foreach (var ch in L10n.Choices) langBox.Items.Add(L10n.Title(ch));
@@ -253,6 +256,59 @@ internal sealed class AccountPage : PageBase
     }
 
     private static async Task EnableHelloToggle(ToggleSwitch t) => t.IsEnabled = await HelloUnlock.IsAvailable() || HelloUnlock.HasStoredKey;
+
+    /// <summary>Kartu setelan penyedia AI di halaman Akun.</summary>
+    private FrameworkElement AiCard()
+    {
+        var ai = M.AiConfig;
+        var provider = new ComboBox { MinWidth = 190 };
+        provider.Items.Add("Anthropic");
+        provider.Items.Add("OpenAI-compatible");
+        provider.SelectedIndex = ai.Provider == "openai" ? 1 : 0;
+
+        var baseBox = Ui.Field(ai.Provider == "openai" ? "https://api.openai.com/v1" : "https://api.anthropic.com", ai.BaseUrl);
+        var modelBox = Ui.Field(L.T("Nama model"), ai.Model);
+        var keyBox = new PasswordBox
+        {
+            PlaceholderText = ai.HasKey ? L.T("Kunci tersimpan — isi untuk mengganti") : L.T("Kunci API"),
+            PasswordRevealMode = PasswordRevealMode.Peek
+        };
+
+        static FrameworkElement Labelled(string label, FrameworkElement input) => Ui.Col(4, Ui.Caps(label), input);
+
+        var head = Ui.Row(8, Ui.Text(L.T("Asisten AI"), 15, FontWeights.SemiBold),
+            ai.HasKey ? Ui.Badge(L.T("Kunci tersimpan"), Theme.Green) : Ui.Badge(L.T("Belum ada kunci"), Theme.Orange));
+
+        var col = Ui.Col(10,
+            head,
+            Ui.Secondary(L.T("Kunci API disimpan terenkripsi di vault dan ikut tersinkron antar perangkat. Chat hanya mengirim konteks terminal saat kamu menekan Kirim."), 12.5, true),
+            Ui.Columns("*,*", 10, Labelled(L.T("Penyedia AI"), provider), Labelled(L.T("Model"), modelBox)),
+            Labelled(L.T("URL dasar"), baseBox),
+            Ui.Secondary(L.T("Kosongkan untuk memakai bawaan. HTTP hanya diizinkan untuk host lokal."), 11),
+            Labelled(L.T("Kunci API"), keyBox),
+            Ui.Secondary(L.T("Ganti penyedia menghapus kunci lama; isi ulang kuncinya."), 11));
+
+        var row = Ui.Row(8);
+        row.Children.Add(Ui.Primary(L.T("Simpan"), G.Save, () =>
+        {
+            try
+            {
+                M.SaveAiSettings(provider.SelectedIndex == 1 ? "openai" : "anthropic", baseBox.Text, modelBox.Text);
+                if (keyBox.Password.Length > 0) M.SaveAiApiKey(keyBox.Password);
+                M.Flash(L.T("Setelan AI disimpan"));
+            }
+            catch (Exception e) { M.Flash(Errors.Text(e)); }
+        }));
+        if (ai.HasKey)
+            row.Children.Add(Ui.Secondary(L.T("Hapus kunci"), G.Delete, () =>
+            {
+                M.SaveAiApiKey(null);
+                M.Flash(L.T("Kunci AI dihapus"));
+            }, Theme.Brush(Theme.Orange)));
+        col.Children.Add(row);
+
+        return Ui.Card(col, 18, 14);
+    }
 
     private async Task Connect()
     {

@@ -45,6 +45,8 @@ pub enum CoreError {
     Stack { msg: String },
     #[error("Docker: {msg}")]
     Docker { msg: String },
+    #[error("AI: {msg}")]
+    Ai { msg: String },
     #[error("{msg}")]
     Server { msg: String },
 }

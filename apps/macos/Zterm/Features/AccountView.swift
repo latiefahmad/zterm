@@ -36,6 +36,11 @@ struct AccountView: View {
     @State private var confirm: SignOutKind?
     @State private var connecting = false
     @State private var biometric = BiometricUnlock.hasStoredKey
+    @State private var aiProvider = "anthropic"
+    @State private var aiBaseURL = ""
+    @State private var aiModel = ""
+    @State private var aiKey = ""
+    @State private var aiLoaded = false
 
     enum SignOutKind: Identifiable { case keep, wipe; var id: Int { hashValue } }
 
@@ -54,11 +59,13 @@ struct AccountView: View {
                         signOutCard.staggerIn(4, base: 0.02)
                     }
                 }
+                aiCard.staggerIn(5, base: 0.02)
             }
             .padding(28)
             .frame(maxWidth: 920)
             .frame(maxWidth: .infinity)
         }
+        .onAppear(perform: loadAi)
         .confirmationDialog(confirm == .wipe ? L("Keluar & hapus data dari Mac ini?") : L("Keluar dari akun?"),
                             isPresented: Binding(get: { confirm != nil }, set: { if !$0 { confirm = nil } }),
                             presenting: confirm) { kind in
@@ -216,6 +223,88 @@ struct AccountView: View {
             }
                 .buttonStyle(SecondaryButtonStyle(wide: true))
         }
+    }
+
+    // MARK: Asisten AI
+
+    private var aiCard: some View {
+        let ai = model.aiSettings
+        return AccountCard(title: L("Asisten AI"), icon: "sparkle", tint: Theme.accent) {
+            HStack(alignment: .top, spacing: 10) {
+                Text(L("Kunci API disimpan terenkripsi di vault dan ikut tersinkron antar perangkat. Chat hanya mengirim konteks terminal saat kamu menekan Kirim."))
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 8)
+                Badge(text: ai.hasKey ? L("Kunci tersimpan") : L("Belum ada kunci"),
+                      color: ai.hasKey ? Theme.green : Theme.orange)
+            }
+            Picker("", selection: $aiProvider) {
+                Text("Anthropic").tag("anthropic")
+                Text("OpenAI-compatible").tag("openai")
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            HStack(alignment: .top, spacing: 10) {
+                aiField(L("Model")) {
+                    TextField(L("Nama model"), text: $aiModel).ztermField()
+                }
+                aiField(L("URL dasar")) {
+                    TextField(aiProvider == "openai" ? "https://api.openai.com/v1" : "https://api.anthropic.com",
+                              text: $aiBaseURL).ztermField()
+                }
+            }
+            aiField(L("Kunci API")) {
+                SecureField(ai.hasKey ? L("Kunci tersimpan — isi untuk mengganti") : L("Kunci API"), text: $aiKey)
+                    .ztermField()
+            }
+            Text(L("Kosongkan untuk memakai bawaan. HTTP hanya diizinkan untuk host lokal."))
+                .font(.caption2).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            Text(L("Ganti penyedia menghapus kunci lama; isi ulang kuncinya."))
+                .font(.caption2).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: 8) {
+                Button { saveAi() } label: {
+                    PhosphorLabel(sf: "checkmark", text: L("Simpan"), size: 12)
+                }
+                .buttonStyle(PrimaryButtonStyle())
+                if ai.hasKey {
+                    Button {
+                        if model.saveAiApiKey(nil) {
+                            aiKey = ""
+                            model.flash(L("Kunci AI dihapus"))
+                        }
+                    } label: {
+                        PhosphorLabel(sf: "trash", text: L("Hapus kunci"), size: 12, tint: Theme.orange)
+                    }
+                    .buttonStyle(SecondaryButtonStyle())
+                }
+                Spacer()
+            }
+        }
+    }
+
+    private func aiField<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Text(title).font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary)
+            content()
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func loadAi() {
+        guard !aiLoaded else { return }
+        let s = model.aiSettings
+        aiProvider = s.provider
+        aiBaseURL = s.baseUrl
+        aiModel = s.model
+        aiLoaded = true
+    }
+
+    private func saveAi() {
+        guard model.saveAiSettings(provider: aiProvider, baseUrl: aiBaseURL, model: aiModel) else { return }
+        if !aiKey.isEmpty {
+            guard model.saveAiApiKey(aiKey) else { return }
+            aiKey = ""
+        }
+        model.flash(L("Setelan AI disimpan"))
     }
 
     private func connect() async {
