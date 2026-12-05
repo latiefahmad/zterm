@@ -6,6 +6,7 @@
 //! - [`crypto`] : primitif enkripsi & format file
 
 mod admin;
+mod ai_context;
 mod backup;
 mod changelog;
 mod crypto;
@@ -25,6 +26,7 @@ mod team;
 mod vault;
 
 pub use admin::{cron_describe, cron_valid, AdminSystem, CronJob, CronLine, LogChunk, LogSource, ServerProcess, ServerAdmin, ServiceUnit};
+pub use ai_context::{prepare_ai_context, AiContext};
 pub use backup::{backup_database, backup_extension, backup_supported, drive_upload_backup, restore_database, BackupResult};
 pub use changelog::{changelog, ChangelogItem, ChangelogRelease, ChangelogSection};
 pub use error::CoreError;

@@ -953,5 +953,16 @@
  "Tutup semua": "Collapse all",
  "Buka semua": "Expand all",
  "VERSI INI": "THIS VERSION",
- "{} perubahan": "{} changes"
+ "{} perubahan": "{} changes",
+ "Konteks AI disalin": "AI context copied",
+ "Konteks untuk AI": "AI context",
+ "Konteks untuk AI…": "AI context…",
+ "Gagal menyiapkan konteks: {}": "Failed to prepare context: {}",
+ "Belum ada output untuk dijadikan konteks.": "No output to use as context yet.",
+ "Pratinjau konteks terminal. Rahasia yang dikenali sudah disamarkan otomatis — periksa sekali lagi sebelum ditempel ke AI.": "Terminal context preview. Recognized secrets are redacted automatically — review once more before pasting into AI.",
+ "Hanya teks di kotak ini yang disalin. Tidak ada data yang dikirim ke mana pun.": "Only the text in this box is copied. No data is sent anywhere.",
+ "{} karakter": "{} characters",
+ "{} rahasia disamarkan": "{} secrets redacted",
+ "Tidak ada rahasia terdeteksi": "No secrets detected",
+ "Output lama dipotong": "Older output truncated"
 }

@@ -51,6 +51,9 @@ struct MainView: View {
             model.section = .hosts
             model.editingHost = .blank()
         }
+        .sheet(item: $model.aiContextSession) { session in
+            AiContextSheet(session: session)
+        }
     }
 }
 

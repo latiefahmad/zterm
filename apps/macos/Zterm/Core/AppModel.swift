@@ -89,6 +89,8 @@ final class AppModel {
     // Sesi terminal
     var sessions: [TerminalSession] = []
     var activeSessionID: UUID? { didSet { syncServerStats() } }
+    /// Sesi yang sheet pratinjau "Konteks untuk AI" sedang tampilkan.
+    var aiContextSession: TerminalSession?
     /// Panel Info server (spesifikasi & grafik) untuk host di tab aktif.
     var showServerInfo = false { didSet { syncServerStats() } }
     var serverStats: ServerStats?
@@ -993,6 +995,15 @@ final class AppModel {
     /// Tab terminal yang sedang tampil.
     var activeSession: TerminalSession? {
         sessions.first { $0.id == activeSessionID }
+    }
+
+    /// Buka pratinjau konteks AI untuk tab aktif.
+    func openAiContext() {
+        if let s = activeSession { openAiContext(for: s) }
+    }
+
+    func openAiContext(for session: TerminalSession) {
+        aiContextSession = session
     }
 
     /// View terminal dari tab yang sedang tampil (nil jika di daftar host).

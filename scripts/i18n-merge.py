@@ -15,7 +15,7 @@ for part in sorted((root / "parts").glob("*.json"), key=lambda p: (order.get(p.s
             continue
         merged.setdefault(k, v)
 (root / "en.json").write_text(json.dumps(dict(sorted(merged.items())), ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
-print(f"{len(merged)} entri → i18n/en.json")
+print(f"{len(merged)} entri -> i18n/en.json")
 if bad:
     print("\n".join(bad), file=sys.stderr)
     sys.exit(1)

@@ -42,6 +42,9 @@ internal sealed class TerminalSession
     private int _cols = 100, _rows = 30;
     private readonly StringBuilder _pending = new();
     private bool _flushQueued;
+    // Ekor output mentah untuk "Konteks untuk AI" — hanya disimpan di memori sesi.
+    private const int AiTailChars = 128 * 1024;
+    private readonly StringBuilder _aiTail = new();
 
     public TerminalSession(Host host, SshKey? key, Host? jump, string? run, AppModel model, LocalShell? local = null)
     {
@@ -182,7 +185,10 @@ internal sealed class TerminalSession
         all.Click += (_, _) => Post(new { t = "selectAll" });
         var clear = new MenuFlyoutItem { Text = L.T("Bersihkan layar") };
         clear.Click += (_, _) => Send("\u000C");
+        var ai = new MenuFlyoutItem { Text = L.T("Konteks untuk AI…"), Icon = new FontIcon { Glyph = G.Sparkle } };
+        ai.Click += (_, _) => AiContextDialog.Show(this);
         f.Items.Add(copy); f.Items.Add(paste); f.Items.Add(all);
+        f.Items.Add(new MenuFlyoutSeparator()); f.Items.Add(ai);
         f.Items.Add(new MenuFlyoutSeparator()); f.Items.Add(clear);
         if (State == Status.Disconnected)
         {
@@ -223,6 +229,7 @@ internal sealed class TerminalSession
     {
         _terminated = false;
         _gotData = false;
+        _aiTail.Clear();
         if (Local is { } shell)
         {
             State = Status.Connecting;
@@ -294,6 +301,7 @@ internal sealed class TerminalSession
         }
         if (data.Length == 0) return;
         Write(data);
+        CaptureAi(data);
         if (!_gotData)
         {
             _gotData = true;
@@ -316,6 +324,23 @@ internal sealed class TerminalSession
     }
 
     private void Write(string s) => Post(new { t = "out", d = s });
+
+    /// <summary>Simpan ekor output mentah (escape ANSI masih utuh) untuk konteks AI.</summary>
+    private void CaptureAi(string data)
+    {
+        _aiTail.Append(data);
+        if (_aiTail.Length <= AiTailChars) return;
+        // Buang bagian awal di batas baris supaya escape/UTF-16 tidak terpotong.
+        var start = _aiTail.Length - AiTailChars;
+        var limit = Math.Min(_aiTail.Length, start + 4096);
+        while (start < limit && _aiTail[start] != '\n') start++;
+        if (start < _aiTail.Length && _aiTail[start] == '\n') start++;
+        if (start < _aiTail.Length && char.IsLowSurrogate(_aiTail[start])) start++;
+        _aiTail.Remove(0, start);
+    }
+
+    /// <summary>Bersihkan ANSI, samarkan rahasia, dan batasi panjang konteks AI.</summary>
+    public AiContext PrepareAiContext() => ZtermCoreMethods.PrepareAiContext(_aiTail.ToString(), 0);
 
     private void Ended(int code)
     {

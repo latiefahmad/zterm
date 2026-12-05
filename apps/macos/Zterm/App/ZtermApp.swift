@@ -46,6 +46,8 @@ struct ZtermApp: App {
                     .keyboardShortcut("t", modifiers: [.command, .shift])
                     .disabled(model.phase != .main)
                 Button(L("Tutup Tab")) { model.closeActive() }
+                Button(L("Konteks untuk AI…")) { model.openAiContext() }
+                    .disabled(model.activeSession == nil)
                 Divider()
                 Button(L("Split: Duplikat Tab")) { model.splitDuplicate() }
                     .keyboardShortcut("d")

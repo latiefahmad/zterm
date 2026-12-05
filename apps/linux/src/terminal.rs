@@ -41,6 +41,11 @@ impl Session {
         self.page.borrow().clone()
     }
 
+    /// App pemilik sesi (untuk dialog/toast), bila masih hidup.
+    pub fn app(&self) -> Option<Ctx> {
+        self.ctx.upgrade()
+    }
+
     /// Kirim teks ke terminal (dipakai snippet).
     pub fn send(&self, text: &str) {
         self.term.feed_child(text.as_bytes());
@@ -265,7 +270,7 @@ fn open(ctx: &Ctx, host: Host, key: Option<SshKey>, jump: Option<Host>, run: Opt
             }
         });
     }
-    install_menu(&term);
+    install_menu(&term, &session);
     // Ikuti mode terang/gelap jika host tidak memilih tema sendiri
     {
         let weak = Rc::downgrade(&session);
@@ -307,7 +312,7 @@ pub fn close_page(ctx: &Ctx, page: &adw::TabPage) {
 
 // ---- Menu klik kanan & shortcut salin/tempel ----
 
-fn install_menu(term: &vte::Terminal) {
+fn install_menu(term: &vte::Terminal, session: &Rc<Session>) {
     let group = gio::SimpleActionGroup::new();
     let add = |name: &str, f: Box<dyn Fn(&vte::Terminal)>| {
         let a = gio::SimpleAction::new(name, None);
@@ -319,6 +324,15 @@ fn install_menu(term: &vte::Terminal) {
     add("paste", Box::new(|t| t.paste_clipboard()));
     add("select-all", Box::new(|t| t.select_all()));
     add("clear", Box::new(|t| t.feed_child(b"\x0c")));
+
+    let ai = gio::SimpleAction::new("ai-context", None);
+    let weak = Rc::downgrade(session);
+    ai.connect_activate(move |_, _| {
+        if let Some(s) = weak.upgrade() {
+            crate::ai_context::open(&s);
+        }
+    });
+    group.add_action(&ai);
     term.insert_action_group("term", Some(&group));
 
     let menu = gio::Menu::new();
@@ -328,8 +342,11 @@ fn install_menu(term: &vte::Terminal) {
     s1.append(Some(&tr!("Pilih Semua")), Some("term.select-all"));
     menu.append_section(None, &s1);
     let s2 = gio::Menu::new();
-    s2.append(Some(&tr!("Bersihkan layar")), Some("term.clear"));
+    s2.append(Some(&tr!("Konteks untuk AI…")), Some("term.ai-context"));
     menu.append_section(None, &s2);
+    let s3 = gio::Menu::new();
+    s3.append(Some(&tr!("Bersihkan layar")), Some("term.clear"));
+    menu.append_section(None, &s3);
     let popover = gtk::PopoverMenu::from_model(Some(&menu));
     popover.set_parent(term);
     popover.set_has_arrow(false);

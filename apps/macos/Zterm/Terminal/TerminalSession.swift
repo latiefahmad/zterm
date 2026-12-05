@@ -53,6 +53,11 @@ final class TerminalSession: Identifiable {
         view.send(txt: text)
     }
 
+    /// Olah ekor output sesi menjadi konteks AI yang bersih dan teredaksi.
+    func aiContext() -> AiContext {
+        prepareAiContext(raw: view.aiContextRaw(), maxChars: 0)
+    }
+
     // MARK: Lifecycle
 
     private func makeView() -> ZtermTerminalView {
@@ -70,6 +75,10 @@ final class TerminalSession: Identifiable {
             return (self.host.username, pw)
         }
         v.onOutput = { [weak ac = autocomplete] in ac?.outputArrived() }
+        v.onAiContext = { [weak self] in
+            guard let self else { return }
+            self.model?.openAiContext(for: self)
+        }
         v.onInput = { [weak self, weak ac = autocomplete] data in
             ac?.consume(data)
             if let self { self.model?.broadcastInput(from: self, data: data) }
@@ -174,8 +183,16 @@ final class ZtermTerminalView: LocalProcessTerminalView {
     var onInput: ((ArraySlice<UInt8>) -> Void)?
     /// Output baru dari shell (dipakai deteksi prompt password sudo).
     var onOutput: (() -> Void)?
+    /// Minta buka pratinjau konteks AI untuk sesi ini.
+    var onAiContext: (() -> Void)?
     private var gotData = false
     private var sendingSecret = false
+
+    // Ekor output mentah untuk konteks AI. dataReceived bisa datang dari thread proses,
+    // sedangkan pratinjau dibaca dari main thread — makanya dilindungi NSLock.
+    private let aiLock = NSLock()
+    private var aiTail = Data()
+    private let aiLimit = 128 * 1024
 
     /// Kirim rahasia (password sudo) langsung ke shell: tidak lewat autocomplete, riwayat, atau broadcast.
     func sendSecret(_ text: String) {
@@ -184,7 +201,12 @@ final class ZtermTerminalView: LocalProcessTerminalView {
         send(txt: text)
     }
 
-    func resetFirstData() { gotData = false }
+    func resetFirstData() {
+        gotData = false
+        aiLock.lock()
+        aiTail.removeAll(keepingCapacity: true)
+        aiLock.unlock()
+    }
 
     override func send(source: TerminalView, data: ArraySlice<UInt8>) {
         super.send(source: source, data: data)
@@ -201,11 +223,33 @@ final class ZtermTerminalView: LocalProcessTerminalView {
 
     override func dataReceived(slice: ArraySlice<UInt8>) {
         super.dataReceived(slice: slice)
+        captureAI(slice)
         if let onOutput { DispatchQueue.main.async(execute: onOutput) }
         if !gotData {
             gotData = true
             DispatchQueue.main.async { self.onFirstData?() }
         }
+    }
+
+    /// Simpan ekor output mentah (escape ANSI masih utuh) untuk konteks AI.
+    private func captureAI(_ slice: ArraySlice<UInt8>) {
+        aiLock.lock()
+        defer { aiLock.unlock() }
+        aiTail.append(contentsOf: slice)
+        guard aiTail.count > aiLimit else { return }
+        // Buang awal di batas baris supaya escape/UTF-8 tidak terpotong.
+        var start = aiTail.count - aiLimit
+        let limit = min(aiTail.count, start + 4096)
+        while start < limit && aiTail[aiTail.startIndex + start] != 0x0A { start += 1 }
+        if start < aiTail.count && aiTail[aiTail.startIndex + start] == 0x0A { start += 1 }
+        aiTail.removeFirst(start)
+    }
+
+    /// Salinan aman ekor output untuk diolah core (UTF-8 rusak diganti karakter pengganti).
+    func aiContextRaw() -> String {
+        aiLock.lock()
+        defer { aiLock.unlock() }
+        return String(decoding: aiTail, as: UTF8.self)
     }
 
     // MARK: Copy / paste
@@ -240,6 +284,8 @@ final class ZtermTerminalView: LocalProcessTerminalView {
         m.addItem(NSMenuItem(title: L("Tempel"), action: #selector(menuPaste), keyEquivalent: "v"))
         m.addItem(NSMenuItem(title: L("Pilih Semua"), action: #selector(menuSelectAll), keyEquivalent: "a"))
         m.addItem(.separator())
+        m.addItem(NSMenuItem(title: L("Konteks untuk AI…"), action: #selector(menuAI), keyEquivalent: ""))
+        m.addItem(.separator())
         m.addItem(NSMenuItem(title: L("Bersihkan layar"), action: #selector(menuClear), keyEquivalent: ""))
         m.items.forEach { $0.target = self }
         m.autoenablesItems = false
@@ -249,6 +295,7 @@ final class ZtermTerminalView: LocalProcessTerminalView {
     @objc private func menuCopy() { copySelection() }
     @objc private func menuPaste() { pasteClipboard() }
     @objc private func menuSelectAll() { selectAll(nil) }
+    @objc private func menuAI() { onAiContext?() }
     @objc private func menuClear() { clearScreen() }
 }
 
