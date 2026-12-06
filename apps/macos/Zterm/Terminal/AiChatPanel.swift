@@ -30,10 +30,17 @@ struct AiChatPanel: View {
             .frame(width: 32, height: 32)
             VStack(alignment: .leading, spacing: 1) {
                 Text(L("Chat AI")).font(.system(size: 14, weight: .semibold)).lineLimit(1)
-                Text(subtitle).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                Text(subtitle)
+                    .font(.caption)
+                    .foregroundStyle(chat.saveError == nil ? Theme.ink.opacity(0.6) : Theme.orange)
+                    .lineLimit(1)
+                    .help(chat.saveError ?? "")
             }
             Spacer()
-            IconButton(symbol: "trash", help: L("Hapus percakapan")) {
+            IconButton(symbol: "clock.arrow.circlepath", help: L("Riwayat chat")) {
+                withAnimation(.zterm) { model.showChatHistory = true }
+            }
+            IconButton(symbol: "plus", help: L("Percakapan baru")) {
                 withAnimation(.zterm) { chat.clear() }
             }
             IconButton(symbol: "xmark", help: L("Tutup panel chat")) {
@@ -45,6 +52,9 @@ struct AiChatPanel: View {
 
     private var subtitle: String {
         if chat.isStreaming { return L("Menjawab…") }
+        if chat.hasPendingSave {
+            return chat.isSaving ? L("Menyimpan…") : L("Belum tersimpan")
+        }
         let s = model.aiSettings
         if s.hasKey, !s.model.isEmpty { return s.model }
         return L("Belum diatur")

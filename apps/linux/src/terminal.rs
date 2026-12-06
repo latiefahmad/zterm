@@ -132,6 +132,9 @@ impl Session {
     /// Dipanggil saat tab ditutup.
     pub fn terminate(&self) {
         crate::ai_chat::cancel(&mut self.chat.borrow_mut());
+        if let Some(ctx) = self.ctx.upgrade() {
+            crate::ai_chat::persist(&ctx, &ctx::host_title(&self.host), &self.chat);
+        }
         if self.running.replace(false) {
             self.finish_log(None);
         }
@@ -184,17 +187,17 @@ pub fn local_host() -> Host {
 }
 
 /// Buka tab SSH ke host (dengan perintah opsional setelah login).
-pub fn open_host(ctx: &Ctx, host: &Host, run: Option<String>) {
+pub fn open_host(ctx: &Ctx, host: &Host, run: Option<String>) -> Rc<Session> {
     let key = host.key_id.as_ref().and_then(|id| ctx.keys().into_iter().find(|k| &k.id == id));
     let jump = host.jump_host_id.as_ref().and_then(|id| ctx.host(id));
-    open(ctx, host.clone(), key, jump, run, false);
+    open(ctx, host.clone(), key, jump, run, false)
 }
 
-pub fn open_local(ctx: &Ctx) {
-    open(ctx, local_host(), None, None, None, true);
+pub fn open_local(ctx: &Ctx) -> Rc<Session> {
+    open(ctx, local_host(), None, None, None, true)
 }
 
-fn open(ctx: &Ctx, host: Host, key: Option<SshKey>, jump: Option<Host>, run: Option<String>, local: bool) {
+fn open(ctx: &Ctx, host: Host, key: Option<SshKey>, jump: Option<Host>, run: Option<String>, local: bool) -> Rc<Session> {
     let term = vte::Terminal::new();
     term.set_hexpand(true);
     term.set_vexpand(true);
@@ -290,6 +293,7 @@ fn open(ctx: &Ctx, host: Host, key: Option<SshKey>, jump: Option<Host>, run: Opt
     ctx.tabs.set_selected_page(&page);
     term.grab_focus();
     ctx.changed();
+    session
 }
 
 /// Sesi milik tab yang sedang dipilih (bukan Beranda).

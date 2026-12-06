@@ -40,9 +40,10 @@ internal sealed class AiChatPanel : Grid
 
         _subtitle = Ui.Secondary("", 11);
         var title = Ui.Col(1, Ui.Text(L.T("Chat AI"), 14, FontWeights.SemiBold), _subtitle);
-        var head = Ui.Columns("Auto,*,Auto,Auto", 8,
+        var head = Ui.Columns("Auto,*,Auto,Auto,Auto", 8,
             Ui.TintIcon(G.Sparkle, Theme.Accent, 30, 13, 9), title,
-            Ui.IconBtn(G.Delete, L.T("Hapus percakapan"), () => _chat.Clear(), size: 11),
+            Ui.IconBtn(G.History, L.T("Riwayat chat"), () => M.ToggleChatHistory(true), size: 11),
+            Ui.IconBtn(G.Add, L.T("Percakapan baru"), () => _chat.Clear(), size: 11),
             Ui.IconBtn(G.Close, L.T("Tutup panel chat"), () => M.ToggleAiChat(false), size: 10));
         head.Padding = new Thickness(14, 12, 10, 12);
 
@@ -209,8 +210,11 @@ internal sealed class AiChatPanel : Grid
     {
         var cfg = M.AiConfig;
         _subtitle.Text = _chat.IsStreaming ? L.T("Menjawab…")
+            : _chat.HasPendingSave ? (_chat.IsSaving ? L.T("Menyimpan…") : L.T("Belum tersimpan"))
             : cfg.HasKey && !string.IsNullOrWhiteSpace(cfg.Model) ? cfg.Model
             : L.T("Belum diatur");
+        _subtitle.Foreground = _chat.SaveError != null ? Theme.Brush(Theme.Orange) : Theme.Text2;
+        ToolTipService.SetToolTip(_subtitle, _chat.SaveError ?? "");
         _error.Visibility = _chat.Error is { Length: > 0 } ? Visibility.Visible : Visibility.Collapsed;
         _errorText.Text = _chat.Error ?? "";
         _send.Visibility = _chat.IsStreaming ? Visibility.Collapsed : Visibility.Visible;

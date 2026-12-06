@@ -54,7 +54,7 @@ internal sealed class TerminalSession
         Title = host.Title();
         ThemeId = host.TerminalTheme;
         _dq = DispatcherQueue.GetForCurrentThread();
-        Chat = new AiChat(_dq);
+        Chat = new AiChat(_dq, host.Title());
         View = new WebView2 { DefaultBackgroundColor = Theme.Hex(TerminalThemes.Get(ThemeId).Bg) };
         // Klik / fokus di panel split menjadikannya tab aktif
         View.GotFocus += (s, e) => _model.FocusPane(Id);

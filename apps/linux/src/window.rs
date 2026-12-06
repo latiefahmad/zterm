@@ -4,7 +4,7 @@ use adw::prelude::*;
 use gtk::{gio, glib};
 
 use crate::ctx::{App, Ctx};
-use crate::{about, ai_chat, hosts, icons, keychain, onboarding, settings, snippets, terminal, theme};
+use crate::{about, ai_chat, chat_history, hosts, icons, keychain, onboarding, settings, snippets, terminal, theme};
 
 /// Halaman sidebar MVP: (id, judul, ikon Phosphor).
 const SECTIONS: [(&str, &str, &str); 5] = [
@@ -15,7 +15,7 @@ const SECTIONS: [(&str, &str, &str); 5] = [
     ("about", "Tentang", "info"),
 ];
 
-pub fn build(app: &adw::Application) {
+pub fn build(app: &adw::Application) -> Ctx {
     icons::install();
     let window = adw::ApplicationWindow::builder()
         .application(app)
@@ -32,7 +32,45 @@ pub fn build(app: &adw::Application) {
     ctx.root.add_named(&main, Some("main"));
     onboarding::show_start(&ctx);
     install_shortcuts(app, &ctx);
+
+    // Konfirmasi tutup bila masih ada arsip chat yang belum selesai diunggah.
+    {
+        let c = ctx.clone();
+        let closing = std::rc::Rc::new(std::cell::Cell::new(false));
+        window.connect_close_request(move |w| {
+            if !c.saves.any_unsaved() {
+                return glib::Propagation::Proceed;
+            }
+            if closing.replace(true) {
+                return glib::Propagation::Stop;
+            }
+            let dialog = adw::AlertDialog::new(
+                Some(&tr!("Tutup Zterm?")),
+                Some(&tr!(
+                    "Masih ada percakapan yang belum tersimpan ke Google Drive. Zterm akan mencoba menyimpannya sebelum menutup."
+                )),
+            );
+            dialog.add_responses(&[("cancel", &tr!("Batal")), ("close", &tr!("Tutup"))]);
+            dialog.set_response_appearance("close", adw::ResponseAppearance::Destructive);
+            let (c2, w2, closing) = (c.clone(), w.clone(), closing.clone());
+            dialog.connect_response(None, move |_, response| {
+                closing.set(false);
+                if response != "close" {
+                    return;
+                }
+                let (c3, w3) = (c2.clone(), w2.clone());
+                glib::MainContext::default().spawn_local(async move {
+                    c3.saves.flush(std::time::Duration::from_secs(8)).await;
+                    w3.destroy();
+                });
+            });
+            dialog.present(Some(w));
+            glib::Propagation::Stop
+        });
+    }
+
     window.present();
+    ctx
 }
 
 fn build_main(ctx: &Ctx) -> gtk::Widget {
@@ -72,7 +110,7 @@ fn build_main(ctx: &Ctx) -> gtk::Widget {
     list.connect_row_selected(|_, _| {});
     let list_scroll = gtk::ScrolledWindow::builder().vexpand(true).hscrollbar_policy(gtk::PolicyType::Never).child(&list).build();
 
-    let soon = gtk::Label::new(Some(&tr!("SFTP, Database, Docker, Dashboard, Tim, dan sync Google menyusul di versi Linux.")));
+    let soon = gtk::Label::new(Some(&tr!("SFTP, Database, Docker, Dashboard, Tim, dan sync host Google menyusul di versi Linux.")));
     soon.add_css_class("zterm-hint");
     soon.set_wrap(true);
     soon.set_xalign(0.0);
@@ -144,7 +182,9 @@ fn build_main(ctx: &Ctx) -> gtk::Widget {
 
     let local_btn = icons::button("terminal-window", &tr!("Terminal lokal (Ctrl+Shift+T)"));
     let c = ctx.clone();
-    local_btn.connect_clicked(move |_| terminal::open_local(&c));
+    local_btn.connect_clicked(move |_| {
+        terminal::open_local(&c);
+    });
     header.pack_start(&local_btn);
 
     let snippet_btn = icons::menu_button("brackets-curly", &tr!("Jalankan snippet di tab ini"));
@@ -163,22 +203,68 @@ fn build_main(ctx: &Ctx) -> gtk::Widget {
     chat_btn.add_css_class("flat");
     header.pack_end(&chat_btn);
 
+    let history_btn = gtk::ToggleButton::builder().tooltip_text(tr!("Riwayat chat")).build();
+    history_btn.set_child(Some(&icons::image("clock", 18)));
+    history_btn.add_css_class("flat");
+    header.pack_end(&history_btn);
+
     let panel = ai_chat::build(ctx);
+    let history = chat_history::build(ctx);
     {
         let c = ctx.clone();
         let p = panel.clone();
+        let hb = history_btn.clone();
         chat_btn.connect_toggled(move |b| {
-            if b.is_active() && terminal::active_session(&c).is_none() {
-                b.set_active(false);
-                return;
-            }
-            p.set_visible(b.is_active());
             if b.is_active() {
+                if hb.is_active() {
+                    hb.set_active(false);
+                }
+                if terminal::active_session(&c).is_none() {
+                    b.set_active(false);
+                    return;
+                }
+                p.set_visible(true);
                 p.refresh(&c);
+            } else {
+                p.set_visible(false);
             }
         });
         let b = chat_btn.clone();
         panel.on_close(move || b.set_active(false));
+        let hb = history_btn.clone();
+        panel.on_history(move || hb.set_active(true));
+    }
+    {
+        let c = ctx.clone();
+        let h = history.clone();
+        let cb = chat_btn.clone();
+        history_btn.connect_toggled(move |b| {
+            if b.is_active() {
+                if cb.is_active() {
+                    cb.set_active(false);
+                }
+                h.set_visible(true, &c);
+            } else {
+                h.set_visible(false, &c);
+            }
+        });
+        let b = history_btn.clone();
+        history.on_close(move || b.set_active(false));
+    }
+    {
+        let c = ctx.clone();
+        let cb = chat_btn.clone();
+        let p = panel.clone();
+        history.on_continue(move |fork| {
+            let session =
+                terminal::active_session(&c).unwrap_or_else(|| terminal::open_local(&c));
+            ai_chat::adopt(&c, &session, fork);
+            if !cb.is_active() {
+                cb.set_active(true);
+            } else {
+                p.refresh(&c);
+            }
+        });
     }
     // Tombol snippet hanya untuk tab terminal
     let b = snippet_btn.clone();
@@ -199,6 +285,22 @@ fn build_main(ctx: &Ctx) -> gtk::Widget {
     });
     snippet_btn.set_sensitive(false);
 
+    // Saat vault dikunci, jangan tinggalkan isi percakapan di layar.
+    {
+        let c = ctx.clone();
+        let (chat, history) = (chat_btn.clone(), history_btn.clone());
+        ctx.on_change(move || {
+            if c.vault().is_none() {
+                if chat.is_active() {
+                    chat.set_active(false);
+                }
+                if history.is_active() {
+                    history.set_active(false);
+                }
+            }
+        });
+    }
+
     let content = adw::ToolbarView::new();
     content.add_top_bar(&header);
     ctx.tabs.set_hexpand(true);
@@ -206,6 +308,7 @@ fn build_main(ctx: &Ctx) -> gtk::Widget {
     let body = gtk::Box::new(gtk::Orientation::Horizontal, 0);
     body.append(&ctx.tabs);
     body.append(panel.widget());
+    body.append(history.widget());
     content.set_content(Some(&body));
 
     let split = adw::OverlaySplitView::builder()
@@ -272,7 +375,11 @@ fn install_shortcuts(app: &adw::Application, ctx: &Ctx) {
         move || c.vault().is_some()
     };
     let (c, u) = (ctx.clone(), unlocked.clone());
-    add("local-terminal", &["<Control><Shift>t"], Box::new(move || if u() { terminal::open_local(&c) }));
+    add("local-terminal", &["<Control><Shift>t"], Box::new(move || {
+        if u() {
+            terminal::open_local(&c);
+        }
+    }));
     let (c, u) = (ctx.clone(), unlocked.clone());
     add("home", &["<Control>0"], Box::new(move || if u() { c.show_page("hosts") }));
     let (c, u) = (ctx.clone(), unlocked.clone());

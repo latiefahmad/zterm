@@ -30,6 +30,12 @@ struct MainView: View {
                             .id(session.id)
                             .transition(.move(edge: .trailing).combined(with: .opacity))
                     }
+                    if model.showChatHistory {
+                        Divider()
+                        ChatHistoryPanel()
+                            .frame(width: 360)
+                            .transition(.move(edge: .trailing).combined(with: .opacity))
+                    }
                     if let stats = model.serverStats, model.activeSessionID != nil {
                         Divider()
                         ServerInfoPanel(stats: stats)
@@ -40,6 +46,7 @@ struct MainView: View {
                 }
                 .animation(.zterm, value: model.serverStats?.host.id)
                 .animation(.zterm, value: model.showAiChat)
+                .animation(.zterm, value: model.showChatHistory)
             }
             .background(Theme.bg)
             .toolbarBackground(.hidden, for: .windowToolbar)
@@ -461,6 +468,22 @@ struct TabStrip: View {
                 .buttonStyle(.plain)
                 .help(L("Tanya AI tentang terminal ini"))
                 .keyboardShortcut("j", modifiers: [.command, .shift])
+                .transition(.opacity.combined(with: .scale(scale: 0.9)))
+            }
+            if model.chats != nil {
+                Button {
+                    withAnimation(.zterm) { model.showChatHistory.toggle() }
+                } label: {
+                    PhosphorLabel(text: L("Riwayat"), icon: "clock.arrow.circlepath", size: 13,
+                                  tint: model.showChatHistory ? Theme.accent : .secondary)
+                        .font(.system(size: 12, weight: model.showChatHistory ? .semibold : .regular))
+                        .padding(.horizontal, 9).frame(height: 26)
+                        .background(model.showChatHistory ? Theme.accent.opacity(0.16) : .clear, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                        .foregroundStyle(model.showChatHistory ? Theme.accent : .secondary)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help(L("Riwayat chat tersimpan"))
                 .transition(.opacity.combined(with: .scale(scale: 0.9)))
             }
             if let s = model.activeSession, !s.isLocal {

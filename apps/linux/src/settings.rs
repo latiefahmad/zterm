@@ -6,7 +6,25 @@ use std::rc::Rc;
 use adw::prelude::*;
 
 use crate::ctx::Ctx;
-use crate::{icons, page};
+use crate::{google_ui, icons, page};
+
+fn apply_google(ctx: &Ctx, row: &adw::ActionRow, button: &gtk::Button) {
+    let ready = ctx.google().is_some();
+    button.set_visible(ctx.vault().is_some());
+    button.set_sensitive(ready);
+    match ctx.google().and_then(|g| g.account()) {
+        Some(account) => {
+            row.set_subtitle(&account.email);
+            button.set_label(&tr!("Keluar"));
+            button.remove_css_class("suggested-action");
+        }
+        None => {
+            row.set_subtitle(&tr!("Belum masuk"));
+            button.set_label(&tr!("Masuk"));
+            button.add_css_class("suggested-action");
+        }
+    }
+}
 
 fn apply_status(label: &gtk::Label, has_key: bool) {
     label.set_label(&if has_key {
@@ -98,6 +116,34 @@ pub fn build(ctx: &Ctx) -> gtk::Widget {
     body.append(&hint);
     body.append(&swap);
 
+    // ---- Google Drive ----
+    let drive_group = adw::PreferencesGroup::builder()
+        .title(tr!("Google Drive"))
+        .description(tr!(
+            "Riwayat chat dienkripsi di perangkat ini lalu diunggah ke folder Zterm Chat. Ekspor Markdown tetap di komputer ini."
+        ))
+        .build();
+    let account = adw::ActionRow::builder().title(tr!("Akun Google")).build();
+    let google_btn = gtk::Button::with_label(&tr!("Masuk"));
+    google_btn.add_css_class("flat");
+    account.add_suffix(&google_btn);
+    drive_group.add(&account);
+    body.append(&drive_group);
+    apply_google(ctx, &account, &google_btn);
+
+    {
+        let (c, account, google_btn) = (ctx.clone(), account.clone(), google_btn.clone());
+        let btn = google_btn.clone();
+        google_btn.connect_clicked(move |_| {
+            if c.google().and_then(|g| g.account()).is_some() {
+                google_ui::sign_out(&c);
+            } else {
+                google_ui::sign_in(&c);
+            }
+            apply_google(&c, &account, &btn);
+        });
+    }
+
     {
         let (c, provider, base, model, key, remove, status) = (
             ctx.clone(),
@@ -165,7 +211,9 @@ pub fn build(ctx: &Ctx) -> gtk::Widget {
             remove.clone(),
             status.clone(),
         );
+        let (account, google_btn) = (account.clone(), google_btn.clone());
         ctx.on_change(move || {
+            apply_google(&c, &account, &google_btn);
             if loaded.replace(true) {
                 return;
             }

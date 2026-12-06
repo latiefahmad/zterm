@@ -6,6 +6,15 @@ Download versi terbaru: [Releases](https://github.com/latiefahmad/zterm/releases
 
 ---
 
+## [Unreleased]
+
+Riwayat chat AI kini tersimpan terenkripsi, bisa dibuka dari perangkat lain, dan diekspor sebagai Markdown.
+
+### Baru
+
+- **Riwayat chat** - setiap jawaban AI disimpan otomatis sebagai arsip terenkripsi di folder **Zterm Chat** pada Google Drive, termasuk jawaban parsial saat dihentikan atau gagal. Percakapan dibuka read-only dari panel Riwayat; tombol **Lanjutkan** membuat percakapan baru hasil fork tanpa mengubah arsip asli. Percakapan juga bisa diekspor menjadi Markdown lokal atau dihapus permanen.
+- **Login Google di Linux** - hubungkan akun Google lewat OAuth di halaman Pengaturan untuk menyimpan dan membuka riwayat chat. Refresh token disimpan terenkripsi di vault, sedangkan arsip dan indeks tetap terenkripsi di Google Drive.
+
 ## [1.3.0] - 2026-12-03
 
 Impor host dari aplikasi SSH lain dan riwayat versi di halaman Tentang.

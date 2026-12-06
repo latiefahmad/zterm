@@ -26,6 +26,8 @@ extension Error {
         case .Stack(let msg): return Lmsg(msg.prefix(1).uppercased() + msg.dropFirst())
         case .Server(let msg): return Lmsg(msg.prefix(1).uppercased() + msg.dropFirst())
         case .Ai(let msg): return "AI: " + Lmsg(msg.prefix(1).uppercased() + msg.dropFirst())
+        case .Google(let msg): return "Google: " + Lmsg(msg.prefix(1).uppercased() + msg.dropFirst())
+        case .ChatArchive(let msg): return L("Arsip chat: {}", Lmsg(msg.prefix(1).uppercased() + msg.dropFirst()))
         }
     }
 }

@@ -88,13 +88,17 @@ internal sealed class AppModel
     /// <summary>Panel chat AI untuk tab aktif. Hanya satu panel kanan yang tampil.</summary>
     public bool ShowAiChat { get; private set; }
 
+    /// <summary>Panel riwayat chat tersimpan (global, tidak terikat tab).</summary>
+    public bool ShowChatHistory { get; private set; }
+
     public void ToggleServerInfo(bool? show = null)
     {
         ShowServerInfo = show ?? !ShowServerInfo;
-        if (ShowServerInfo) ShowAiChat = false;
+        if (ShowServerInfo) { ShowAiChat = false; ShowChatHistory = false; }
         SyncServerStats();
         Raise("serverinfo");
         Raise("aichat");
+        Raise("history");
     }
 
     public void ToggleAiChat(bool? show = null)
@@ -103,8 +107,24 @@ internal sealed class AppModel
         if (ShowAiChat)
         {
             ShowServerInfo = false;
+            ShowChatHistory = false;
             SyncServerStats();
         }
+        Raise("aichat");
+        Raise("serverinfo");
+        Raise("history");
+    }
+
+    public void ToggleChatHistory(bool? show = null)
+    {
+        ShowChatHistory = show ?? !ShowChatHistory;
+        if (ShowChatHistory)
+        {
+            ShowAiChat = false;
+            ShowServerInfo = false;
+            SyncServerStats();
+        }
+        Raise("history");
         Raise("aichat");
         Raise("serverinfo");
     }
@@ -126,6 +146,42 @@ internal sealed class AppModel
     }
 
     public Vault RequireVault() => _vault ?? throw new InvalidOperationException("Vault terkunci");
+
+    /// <summary>Arsip chat terenkripsi; dibuat saat vault terbuka dan dilepas saat terkunci.</summary>
+    public ChatArchive? Chats { get; private set; }
+
+    /// <summary>Token akses Google untuk arsip chat. Kosong berarti pengguna belum masuk.</summary>
+    public static Task<string> ChatToken() => DriveToken();
+
+    /// <summary>Percakapan hasil fork dari riwayat; pakai tab aktif atau buka terminal lokal baru.</summary>
+    public void ContinueChat(ChatConversation conversation)
+    {
+        if (ActiveSession == null) OpenLocalTerminal();
+        if (ActiveSession is not { } session) return;
+        session.Chat.Adopt(conversation);
+        ShowChatHistory = false;
+        ShowAiChat = true;
+        ShowServerInfo = false;
+        SyncServerStats();
+        Raise("sessions");
+        Raise("aichat");
+        Raise("serverinfo");
+        Raise("history");
+    }
+
+    /// <summary>Ada jawaban yang belum tersimpan atau masih berjalan (dipakai sebelum menutup app).</summary>
+    public bool AnyUnsavedChats => AiChat.AnyUnsaved;
+
+    public void RetryChatSaves() => AiChat.RetryAllSaves();
+
+    /// <summary>Hentikan streaming yang tersisa lalu tunggu sebentar sampai antrean simpan selesai.</summary>
+    public async Task FlushChatSaves(int timeoutMs = 8000)
+    {
+        AiChat.StopStreamingAll();
+        var end = Environment.TickCount64 + timeoutMs;
+        while (Environment.TickCount64 < end && AnyUnsavedChats)
+            await Task.Delay(150);
+    }
 
     /// <summary>Hubungkan / putus panel Info server mengikuti tab aktif.</summary>
     public void SyncServerStats()
@@ -463,11 +519,15 @@ internal sealed class AppModel
     {
         _ = Sftp.Disconnect();
         foreach (var s in Sessions) s.Terminate();
+        AiChat.ShutdownAll();
         Tunnels.StopAll();
         _syncCts?.Cancel();
         Sessions.Clear();
+        try { Chats?.Dispose(); } catch { }
+        Chats = null;
         ActiveSessionId = null;
         ShowAiChat = false;
+        ShowChatHistory = false;
         ShowServerInfo = false;
         _vault = null;
         Hosts = []; Keys = []; Snippets = []; Forwards = []; Logs = []; Databases = [];
@@ -486,6 +546,12 @@ internal sealed class AppModel
     private void Open(Vault v)
     {
         _vault = v;
+        try { Chats = new ChatArchive(v, Config.LocalDir); }
+        catch (Exception e)
+        {
+            UpdateLog.Write("Arsip chat tidak tersedia: " + e);
+            Chats = null;
+        }
         Reload();
         AccountEmail = v.AccountEmail();
         Sync = AccountEmail == null ? SyncKind.Off : SyncKind.Idle;
@@ -661,6 +727,7 @@ internal sealed class AppModel
             AccountEmail = r.Email;
             Sync = SyncKind.Idle;
             Raise("sync");
+            RetryChatSaves();
             SyncNow();
             return false;
         }
@@ -1246,7 +1313,7 @@ internal sealed class AppModel
 #endif
         AccountEmail != null && GoogleTokens.HasDriveFileScope;
 
-    private static async Task<string> DriveToken()
+    public static async Task<string> DriveToken()
     {
 #if DEBUG
         if (Environment.GetEnvironmentVariable("ZTERM_TEST_DRIVE_TOKEN") is { } t) return t;

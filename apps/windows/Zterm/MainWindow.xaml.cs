@@ -1,5 +1,6 @@
 using System;
 using System.Runtime.InteropServices;
+using System.Threading.Tasks;
 using Microsoft.UI;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
@@ -15,6 +16,8 @@ public sealed partial class MainWindow : Window
 {
     private FrameworkElement? _current;
     private Phase? _shownPhase;
+    private bool _allowClose;
+    private bool _closePrompt;
 
     public MainWindow()
     {
@@ -34,6 +37,7 @@ public sealed partial class MainWindow : Window
             p.PreferredMinimumHeight = Math.Min((int)(620 * scale), area.Height);
         }
         AppWindow.TitleBar.PreferredHeightOption = TitleBarHeightOption.Tall;
+        AppWindow.Closing += OnClosing;
         Closed += (_, _) => { App.Model.Stack.Stack?.StopAll(); App.Model.Tunnels.StopAll(); foreach (var s in App.Model.Sessions) s.Terminate(); Notifier.Uninstall(); };
 
         App.Model.Changed += what =>
@@ -51,6 +55,36 @@ public sealed partial class MainWindow : Window
         }
 #endif
         Route();
+    }
+
+    private void OnClosing(AppWindow sender, AppWindowClosingEventArgs args)
+    {
+        if (_allowClose) return;
+        if (App.Model.Phase != Phase.Main || !App.Model.AnyUnsavedChats) return;
+        // Tunda penutupan supaya jawaban parsial sempat diunggah.
+        args.Cancel = true;
+        if (_closePrompt) return;
+        _closePrompt = true;
+        _ = ConfirmCloseAsync();
+    }
+
+    private async Task ConfirmCloseAsync()
+    {
+        try
+        {
+            var close = await Ui.Confirm(
+                L.T("Tutup Zterm?"),
+                L.T("Masih ada percakapan yang belum tersimpan ke Google Drive. Zterm akan mencoba menyimpannya sebelum menutup."),
+                L.T("Tutup"));
+            if (!close) return;
+            await App.Model.FlushChatSaves();
+            _allowClose = true;
+            Close();
+        }
+        finally
+        {
+            _closePrompt = false;
+        }
     }
 
     private void ApplyTheme(bool rebuild)

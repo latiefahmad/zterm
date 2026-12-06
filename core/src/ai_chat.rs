@@ -7,6 +7,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::model::AiSettings;
@@ -17,7 +18,7 @@ use crate::{CoreError, Vault};
 const MAX_CONTEXT_CHARS: usize = 40_000;
 
 /// Satu pesan percakapan.
-#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, uniffi::Record)]
 pub struct ChatMessage {
     /// `user` atau `assistant`.
     pub role: String,

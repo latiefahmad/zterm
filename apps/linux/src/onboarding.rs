@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use adw::prelude::*;
-use zterm_core::{CoreError, Vault};
+use zterm_core::{ChatArchive, CoreError, GoogleSession, Vault};
 use gtk::{gio, glib};
 
 use crate::config;
@@ -93,6 +93,21 @@ fn password_entry(placeholder: &str) -> gtk::PasswordEntry {
 }
 
 fn finish(ctx: &Ctx, vault: Arc<Vault>) {
+    let local_dir = config::data_dir().to_string_lossy().into_owned();
+    match ChatArchive::new(vault.clone(), local_dir.clone()) {
+        Ok(archive) => *ctx.chats.borrow_mut() = Some(archive),
+        Err(e) => {
+            *ctx.chats.borrow_mut() = None;
+            ctx.error(e);
+        }
+    }
+    match GoogleSession::new(vault.clone(), local_dir) {
+        Ok(google) => *ctx.google.borrow_mut() = Some(google),
+        Err(e) => {
+            *ctx.google.borrow_mut() = None;
+            ctx.error(e);
+        }
+    }
     *ctx.vault.borrow_mut() = Some(vault);
     ctx.root.set_visible_child_name("main");
     ctx.show_page("hosts");
@@ -129,7 +144,7 @@ pub fn show_welcome(ctx: &Ctx) {
     col.append(&start);
 
     let note = gtk::Label::new(Some(&tr!(
-        "Data host dienkripsi di perangkatmu. Sync lewat Google Drive menyusul di versi Linux."
+        "Data host dienkripsi di perangkatmu. Riwayat chat bisa disimpan ke Google Drive lewat halaman Pengaturan."
     )));
     note.add_css_class("zterm-hint");
     note.set_wrap(true);
@@ -362,6 +377,9 @@ pub fn lock(ctx: &Ctx) {
     for p in pages {
         ctx.tabs.close_page(&p);
     }
+    ctx.saves.shutdown();
+    *ctx.chats.borrow_mut() = None;
+    *ctx.google.borrow_mut() = None;
     *ctx.vault.borrow_mut() = None;
     ctx.changed();
     show_lock(ctx);

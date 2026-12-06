@@ -69,7 +69,7 @@ Rilis pertama Zterm untuk macOS, Windows, dan Linux (beta) — satu app native u
 | 🔒 [Keamanan & sync](#-keamanan--sync) | Vault terenkripsi, sync Google Drive, Touch ID / Windows Hello | ✅ | ✅ | ◐ |
 | 🌐 Bahasa | Indonesia & English — ikut sistem atau pilih di "Bahasa / Language" | ✅ | ✅ | ✅ |
 
-◐ = sebagian (Linux: SSH key, proxy, snippets, vault terenkripsi; port forwarding & sync menyusul)
+◐ = sebagian (Linux: SSH key, proxy, snippets, vault terenkripsi, dan riwayat chat lewat Google Drive; port forwarding & sync host menyusul)
 
 ### 🖥️ Hosts & terminal
 
@@ -183,8 +183,8 @@ Versi Linux memakai **GTK4 + libadwaita** dan terminal **VTE**, langsung di atas
 
 Butuh distro yang cukup baru (glibc 2.39+), mis. Ubuntu 24.04, Debian 13, Fedora 40. Bisa juga build sendiri (lihat [Build Linux](#development)).
 
-Yang sudah ada: vault terenkripsi (buat / buka dengan master password), daftar host (grup, cari, warna), editor host (password / SSH key / agent, jump host, proxy SOCKS5/HTTP), tab terminal SSH & terminal lokal, Keychain (generate / import key), dan Snippets.<br />
-Menyusul: SFTP, Database, Docker, Dashboard, Tim, dan sync Google Drive.
+Yang sudah ada: vault terenkripsi (buat / buka dengan master password), daftar host (grup, cari, warna), editor host (password / SSH key / agent, jump host, proxy SOCKS5/HTTP), tab terminal SSH & terminal lokal, Keychain (generate / import key), Snippets, serta riwayat chat AI terenkripsi di Google Drive (login Google lewat Pengaturan, buka read-only, lanjutkan, ekspor Markdown, hapus).<br />
+Menyusul: SFTP, Database, Docker, Dashboard, Tim, dan sync host Google Drive.
 
 > **Zterm 1.0.1** — tampilan baru dengan ikon Phosphor Duotone di macOS, Windows, dan Linux (beta). Zterm memberi tahu di app saat ada versi baru.
 

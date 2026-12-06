@@ -21,8 +21,8 @@ final class TerminalSession: Identifiable {
     var status: Status = .connecting
     /// Saran perintah saat mengetik.
     let autocomplete: Autocomplete
-    /// Percakapan AI untuk tab ini; hanya di memori.
-    let aiChat = AiChat()
+    /// Percakapan AI untuk tab ini; isinya tersimpan ke arsip terenkripsi.
+    let aiChat: AiChat
 
     @ObservationIgnored private let key: SshKey?
     @ObservationIgnored private let jump: Host?
@@ -43,6 +43,7 @@ final class TerminalSession: Identifiable {
         self.title = host.title
         self.themeID = host.terminalTheme
         self.autocomplete = Autocomplete(hostID: host.id)
+        self.aiChat = AiChat(source: host.title, app: model)
     }
 
     func applyTheme(_ id: String?) {

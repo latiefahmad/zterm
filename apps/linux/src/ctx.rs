@@ -5,8 +5,9 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use adw::prelude::*;
-use zterm_core::{Host, SshKey, Snippet, Vault};
+use zterm_core::{ChatArchive, GoogleSession, Host, SshKey, Snippet, Vault};
 
+use crate::chat_saves::ChatSaves;
 use crate::terminal::Session;
 
 pub type Ctx = Rc<App>;
@@ -17,6 +18,12 @@ pub struct App {
     /// "welcome" / "create" / "lock" / "main"
     pub root: gtk::Stack,
     pub vault: RefCell<Option<Arc<Vault>>>,
+    /// Arsip chat terenkripsi untuk vault yang sedang terbuka.
+    pub chats: RefCell<Option<Arc<ChatArchive>>>,
+    /// Login Google (OAuth + refresh token terenkripsi) untuk vault ini.
+    pub google: RefCell<Option<Arc<GoogleSession>>>,
+    /// Antrean simpan arsip chat, hidup selama app terbuka.
+    pub saves: Rc<ChatSaves>,
     /// Tab: halaman "Beranda" (disematkan) + satu tab per sesi terminal.
     pub tabs: adw::TabView,
     pub home: RefCell<Option<adw::TabPage>>,
@@ -39,6 +46,9 @@ impl App {
             toasts,
             root,
             vault: RefCell::new(None),
+            chats: RefCell::new(None),
+            google: RefCell::new(None),
+            saves: ChatSaves::new(),
             tabs: adw::TabView::new(),
             home: RefCell::new(None),
             pages: gtk::Stack::builder().transition_type(gtk::StackTransitionType::Crossfade).build(),
@@ -50,6 +60,14 @@ impl App {
 
     pub fn vault(&self) -> Option<Arc<Vault>> {
         self.vault.borrow().clone()
+    }
+
+    pub fn chats(&self) -> Option<Arc<ChatArchive>> {
+        self.chats.borrow().clone()
+    }
+
+    pub fn google(&self) -> Option<Arc<GoogleSession>> {
+        self.google.borrow().clone()
     }
 
     pub fn toast(&self, text: &str) {

@@ -3,6 +3,7 @@ import SwiftUI
 
 struct ZtermApp: App {
     @State private var model = AppModel()
+    @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @AppStorage(AppearanceMode.storageKey) private var appearance: AppearanceMode = .dark
 
     var body: some Scene {
@@ -11,6 +12,7 @@ struct ZtermApp: App {
                 .environment(model)
                 .frame(minWidth: 940, minHeight: 600)
                 .onAppear {
+                    appDelegate.model = model
                     appearance.apply()
                     KeyRouter.install(model: model)
                     Notifier.shared.install(model: model)

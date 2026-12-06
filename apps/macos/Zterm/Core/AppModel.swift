@@ -94,14 +94,31 @@ final class AppModel {
     /// Panel Info server (spesifikasi & grafik) untuk host di tab aktif.
     var showServerInfo = false {
         didSet {
-            if showServerInfo { showAiChat = false }
+            if showServerInfo {
+                showAiChat = false
+                showChatHistory = false
+            }
             syncServerStats()
         }
     }
     var serverStats: ServerStats?
     /// Panel chat AI untuk tab aktif. Hanya satu panel kanan yang tampil.
     var showAiChat = false {
-        didSet { if showAiChat { showServerInfo = false } }
+        didSet {
+            if showAiChat {
+                showServerInfo = false
+                showChatHistory = false
+            }
+        }
+    }
+    /// Panel riwayat chat tersimpan (global, tidak terikat tab).
+    var showChatHistory = false {
+        didSet {
+            if showChatHistory {
+                showAiChat = false
+                showServerInfo = false
+            }
+        }
     }
     let dashboard = DashboardModel()
     let admin = AdminModel()
@@ -131,6 +148,9 @@ final class AppModel {
     let sftp = SftpModel()
     let stack = StackModel()
     let docker = DockerModel()
+
+    /// Arsip chat terenkripsi; dibuat saat vault terbuka dan dilepas saat terkunci.
+    var chats: ChatArchive?
 
     private var vault: Vault?
     @ObservationIgnored private var syncTask: Task<Void, Never>?
@@ -506,6 +526,7 @@ final class AppModel {
     func lock() {
         Task { await sftp.disconnect() }
         sessions.forEach { $0.terminate() }
+        AiChat.shutdownAll()
         tunnels.stopAll()
         syncTask?.cancel()
         teamTimer?.cancel()
@@ -513,7 +534,9 @@ final class AppModel {
         sessions = []
         activeSessionID = nil
         showAiChat = false
+        showChatHistory = false
         showServerInfo = false
+        chats = nil
         vault = nil
         hosts = []; keys = []; snippets = []; forwards = []; logs = []; databases = []
         dbWorkspace = nil
@@ -527,6 +550,12 @@ final class AppModel {
 
     private func open(_ v: Vault) {
         vault = v
+        do {
+            chats = try ChatArchive(vault: v, localDir: Config.appSupport.path)
+        } catch {
+            chats = nil
+            NSLog("Zterm: arsip chat tidak tersedia: \(error)")
+        }
         reload()
         accountEmail = v.accountEmail()
         sync = accountEmail == nil ? .off : .idle
@@ -684,6 +713,7 @@ final class AppModel {
             try vault?.setAccountEmail(email: r.email)
             accountEmail = r.email
             sync = .idle
+            retryChatSaves()
             syncNow()
             return false
         }
@@ -1058,6 +1088,37 @@ final class AppModel {
     func streamAi(messages: [ChatMessage], context: String?, sink: AiStreamSink) async throws -> String {
         guard let vault else { throw AiChatUnavailable.locked }
         return try await aiChatStream(vault: vault, messages: messages, context: context, sink: sink)
+    }
+
+    // MARK: Arsip chat
+
+    /// Token Google untuk arsip chat (jalur yang sama dengan sync Drive).
+    func chatToken() async throws -> String {
+        try await driveToken()
+    }
+
+    /// Ada jawaban/arsip yang belum terunggah (dipakai sebelum menutup app).
+    var anyUnsavedChats: Bool { AiChat.anyUnsaved }
+
+    func retryChatSaves() { AiChat.retryAllSaves() }
+
+    /// Hentikan streaming lalu tunggu antrean simpan selesai, maksimal `timeout` detik.
+    func flushChatSaves(timeout: TimeInterval = 8) async {
+        AiChat.stopStreamingAll()
+        let end = Date().addingTimeInterval(timeout)
+        while Date() < end, anyUnsavedChats {
+            try? await Task.sleep(for: .milliseconds(150))
+        }
+    }
+
+    /// Lanjutkan percakapan lama sebagai fork baru di tab aktif (atau tab lokal baru).
+    func continueChat(_ fork: ChatConversation) {
+        if activeSession == nil { openLocalTerminal() }
+        guard let session = activeSession else { return }
+        session.aiChat.adopt(fork, model: self)
+        showChatHistory = false
+        showAiChat = true
+        showServerInfo = false
     }
 
     /// View terminal dari tab yang sedang tampil (nil jika di daftar host).

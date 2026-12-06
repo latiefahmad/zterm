@@ -122,6 +122,8 @@ internal static class Errors
         CoreException.Stack st => L.Msg(Cap(st.msg)),
         CoreException.Server sv => L.Msg(Cap(sv.msg)),
         CoreException.Ai ai => "AI: " + L.Msg(Cap(ai.msg)),
+        CoreException.Google g => L.T("Google: {}", L.Msg(Cap(g.msg))),
+        CoreException.ChatArchive ca => L.T("Arsip chat: {}", L.Msg(Cap(ca.msg))),
         _ => L.Msg(e.Message)
     };
 

@@ -154,6 +154,7 @@ internal sealed class ShellPage : Grid
             case "sessions": SyncTerminals(); RenderTabs(); RenderContent(); M.SyncServerStats(); RenderSidePanel(); break;
             case "serverinfo": RenderTabs(); RenderSidePanel(); break;
             case "aichat": RenderTabs(); RenderSidePanel(); break;
+            case "history": RenderTabs(); RenderSidePanel(); break;
             case "session": RenderTabs(); break;
             case "editing": RenderInspector(); break;
             case "toast": RenderToast(); break;
@@ -352,6 +353,16 @@ internal sealed class ShellPage : Grid
             ToolTipService.SetToolTip(chat, L.T("Tanya AI tentang terminal ini"));
             right.Children.Add(chat);
         }
+        if (M.Chats != null)
+        {
+            var histOn = M.ShowChatHistory;
+            var hist = Ui.Plain(Ui.Row(6, Ui.Icon(G.History, 12, histOn ? Theme.AccentBrush : Theme.Text2),
+                Ui.Text(L.T("Riwayat"), 12, histOn ? Microsoft.UI.Text.FontWeights.SemiBold : Microsoft.UI.Text.FontWeights.Normal, histOn ? Theme.AccentBrush : Theme.Text2)),
+                () => M.ToggleChatHistory(), new Thickness(10, 5, 10, 5));
+            if (histOn) hist.Background = Theme.Brush(Theme.Accent, 0.14);
+            ToolTipService.SetToolTip(hist, L.T("Riwayat chat tersimpan"));
+            right.Children.Add(hist);
+        }
         if (M.ActiveSession is { IsLocal: false })
         {
             var on = M.ShowServerInfo;
@@ -522,7 +533,12 @@ internal sealed class ShellPage : Grid
         var session = M.ActiveSession;
         UIElement? content = null;
         string? key = null;
-        if (M.ShowAiChat && session != null)
+        if (M.ShowChatHistory)
+        {
+            key = "history";
+            content = new ChatHistoryPanel();
+        }
+        else if (M.ShowAiChat && session != null)
         {
             key = "chat:" + session.Id;
             content = new AiChatPanel(session);

@@ -9,8 +9,9 @@ use std::time::Duration;
 
 use adw::prelude::*;
 use gtk::glib;
-use zterm_core::{AiStreamSink, ChatMessage};
+use zterm_core::{AiStreamSink, ChatConversation, ChatMessage, chat_title};
 
+use crate::chat_saves::SaveStatus;
 use crate::ctx::{self, Ctx};
 use crate::terminal::{self, Session};
 use crate::{ai_context, icons};
@@ -20,7 +21,8 @@ pub struct Entry {
     pub text: String,
 }
 
-/// Status percakapan satu tab. Hanya hidup di memori.
+/// Status percakapan satu tab. Isi chat hanya di memori; arsip terenkripsi
+/// disimpan ke Google Drive setelah tiap jawaban selesai.
 pub struct ChatState {
     pub entries: Vec<Entry>,
     pub include_context: bool,
@@ -28,6 +30,10 @@ pub struct ChatState {
     pub streaming: bool,
     pub error: Option<String>,
     pub version: u64,
+    /// Percakapan arsip yang sedang aktif (judul, ID, sumber).
+    pub conversation: Option<ChatConversation>,
+    /// `file_id` Drive dari hasil simpan terakhir.
+    pub file_id: Option<String>,
     generation: u64,
     cancel: Option<Arc<AtomicBool>>,
     rx: Option<mpsc::Receiver<Event>>,
@@ -42,6 +48,8 @@ impl Default for ChatState {
             streaming: false,
             error: None,
             version: 0,
+            conversation: None,
+            file_id: None,
             generation: 0,
             cancel: None,
             rx: None,
@@ -99,7 +107,126 @@ pub fn cancel(st: &mut ChatState) {
     }
     st.rx = None;
     st.streaming = false;
+    // Jangan sisakan gelembung asisten kosong saat dihentikan.
+    if st
+        .entries
+        .last()
+        .is_some_and(|e| e.role == "assistant" && e.text.is_empty())
+    {
+        st.entries.pop();
+    }
     st.version += 1;
+}
+
+/// Salin isi chat ke arsip lalu antrekan simpan. Tidak melakukan apa pun bila
+/// percakapan masih kosong atau vault belum siap.
+pub fn persist(ctx: &Ctx, source: &str, chat: &Rc<RefCell<ChatState>>) {
+    let Some(archive) = ctx.chats() else { return };
+    let pending = {
+        let mut st = chat.borrow_mut();
+        let messages: Vec<ChatMessage> = st
+            .entries
+            .iter()
+            .filter(|e| !e.text.trim().is_empty() && (e.role == "user" || e.role == "assistant"))
+            .map(|e| ChatMessage {
+                role: e.role.clone(),
+                content: e.text.clone(),
+            })
+            .collect();
+        if messages.is_empty() {
+            return;
+        }
+
+        let mut conversation = st
+            .conversation
+            .clone()
+            .unwrap_or_else(|| archive.new_conversation(source.to_string()));
+        if conversation.title.trim().is_empty() {
+            if let Some(first) = st
+                .entries
+                .iter()
+                .find(|e| e.role == "user" && !e.text.trim().is_empty())
+            {
+                conversation.title = chat_title(first.text.clone());
+            }
+        }
+        conversation.messages = messages;
+        st.conversation = Some(conversation.clone());
+        (conversation, st.file_id.clone())
+    };
+    ctx.saves.enqueue(ctx, pending.0, pending.1);
+}
+
+/// Hentikan jawaban (isi parsial tetap disimpan).
+pub fn stop(ctx: &Ctx, session: &Rc<Session>) {
+    {
+        let mut st = session.chat.borrow_mut();
+        cancel(&mut st);
+    }
+    persist(ctx, &ctx::host_title(&session.host), &session.chat);
+}
+
+/// Mulai percakapan baru. Percakapan lama disimpan dulu dan tetap ada di riwayat
+/// sampai dihapus manual.
+pub fn new_conversation(ctx: &Ctx, session: &Rc<Session>) {
+    {
+        let mut st = session.chat.borrow_mut();
+        cancel(&mut st);
+    }
+    persist(ctx, &ctx::host_title(&session.host), &session.chat);
+
+    let mut st = session.chat.borrow_mut();
+    st.entries.clear();
+    st.error = None;
+    st.draft.clear();
+    st.conversation = None;
+    st.file_id = None;
+    st.version += 1;
+}
+
+/// Pakai percakapan hasil fork dari riwayat sebagai percakapan aktif.
+pub fn adopt(ctx: &Ctx, session: &Rc<Session>, fork: ChatConversation) {
+    {
+        let mut st = session.chat.borrow_mut();
+        cancel(&mut st);
+    }
+    persist(ctx, &ctx::host_title(&session.host), &session.chat);
+
+    {
+        let mut st = session.chat.borrow_mut();
+        st.entries = fork
+            .messages
+            .iter()
+            .filter(|m| !m.content.trim().is_empty() && (m.role == "user" || m.role == "assistant"))
+            .map(|m| Entry {
+                role: m.role.clone(),
+                text: m.content.clone(),
+            })
+            .collect();
+        st.conversation = Some(fork);
+        st.file_id = None;
+        st.error = None;
+        st.draft.clear();
+        st.version += 1;
+    }
+    persist(ctx, &ctx::host_title(&session.host), &session.chat);
+}
+
+/// Arsip dihapus: lepaskan percakapan aktif dari ID itu supaya jawaban
+/// berikutnya disimpan sebagai percakapan baru, bukan menghidupkan tombstone.
+pub fn forget_deleted(ctx: &Ctx, conversation_id: &str) {
+    for session in ctx.sessions.borrow().iter() {
+        let mut st = session.chat.borrow_mut();
+        if st
+            .conversation
+            .as_ref()
+            .is_some_and(|c| c.id == conversation_id)
+        {
+            st.conversation = None;
+            st.file_id = None;
+            st.version += 1;
+        }
+    }
 }
 
 /// Kirim pertanyaan baru untuk sesi ini.
@@ -172,6 +299,8 @@ pub fn send(ctx: &Ctx, session: &Rc<Session>, text: &str) {
         generation,
     });
     let chat = session.chat.clone();
+    let ctx = ctx.clone();
+    let source = ctx::host_title(&session.host);
     glib::MainContext::default().spawn_local(async move {
         let result = zterm_core::ai_chat_stream(vault, history, context, sink).await;
         let mut st = chat.borrow_mut();
@@ -204,6 +333,9 @@ pub fn send(ctx: &Ctx, session: &Rc<Session>, text: &str) {
         st.cancel = None;
         st.rx = None;
         st.version += 1;
+        drop(st);
+        // Simpan juga jawaban parsial saat error: arsip tidak menunggu sukses.
+        persist(&ctx, &source, &chat);
     });
 }
 
@@ -247,6 +379,7 @@ pub struct ChatPanel {
     shown_session: Cell<usize>,
     shown_version: Cell<u64>,
     on_close: RefCell<Option<Rc<dyn Fn()>>>,
+    on_history: RefCell<Option<Rc<dyn Fn()>>>,
 }
 
 impl ChatPanel {
@@ -264,6 +397,11 @@ impl ChatPanel {
     /// Daftarkan aksi tombol tutup (untuk mematikan toggle di header).
     pub fn on_close(&self, f: impl Fn() + 'static) {
         *self.on_close.borrow_mut() = Some(Rc::new(f));
+    }
+
+    /// Daftarkan aksi tombol Riwayat di header panel.
+    pub fn on_history(&self, f: impl Fn() + 'static) {
+        *self.on_history.borrow_mut() = Some(Rc::new(f));
     }
 
     pub fn refresh(&self, ctx: &Ctx) {
@@ -301,8 +439,14 @@ impl ChatPanel {
             scroll_to_end(&self.scroll);
         }
 
+        let conversation_id = st.conversation.as_ref().map(|c| c.id.as_str());
+        let save = ctx.saves.status(conversation_id);
         let subtitle = if st.streaming {
             tr!("Menjawab…")
+        } else if matches!(&save, Some(SaveStatus::Saving)) {
+            tr!("Menyimpan…")
+        } else if matches!(&save, Some(SaveStatus::Failed(_))) {
+            tr!("Belum tersimpan")
         } else if configured {
             settings
                 .as_ref()
@@ -312,8 +456,13 @@ impl ChatPanel {
             tr!("Belum diatur")
         };
         self.subtitle.set_label(&subtitle);
-        self.error.set_label(st.error.as_deref().unwrap_or(""));
-        self.error.set_visible(st.error.is_some());
+        let save_error = match &save {
+            Some(SaveStatus::Failed(message)) => Some(message.clone()),
+            _ => None,
+        };
+        let message = st.error.clone().or(save_error);
+        self.error.set_label(message.as_deref().unwrap_or(""));
+        self.error.set_visible(message.is_some());
         self.send_btn.set_visible(!st.streaming);
         self.stop_btn.set_visible(st.streaming);
         self.send_btn
@@ -426,9 +575,11 @@ pub fn build(ctx: &Ctx) -> Rc<ChatPanel> {
     titles.append(&title);
     titles.append(&subtitle);
     head.append(&titles);
-    let clear_btn = icons::button("trash", &tr!("Hapus percakapan"));
+    let history_btn = icons::button("clock", &tr!("Riwayat chat"));
+    let new_btn = icons::button("plus", &tr!("Percakapan baru"));
     let close_btn = icons::button("x", &tr!("Tutup panel chat"));
-    head.append(&clear_btn);
+    head.append(&history_btn);
+    head.append(&new_btn);
     head.append(&close_btn);
     root.append(&head);
     root.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
@@ -516,23 +667,26 @@ pub fn build(ctx: &Ctx) -> Rc<ChatPanel> {
         shown_session: Cell::new(0),
         shown_version: Cell::new(u64::MAX),
         on_close: RefCell::new(None),
+        on_history: RefCell::new(None),
     });
 
     // ---- Aksi ----
     {
         let c = ctx.clone();
         let p = panel.clone();
-        clear_btn.connect_clicked(move |_| {
+        new_btn.connect_clicked(move |_| {
             if let Some(s) = terminal::active_session(&c) {
-                let mut st = s.chat.borrow_mut();
-                cancel(&mut st);
-                st.entries.clear();
-                st.error = None;
-                st.draft.clear();
-                st.version += 1;
-                drop(st);
+                new_conversation(&c, &s);
                 p.draft.buffer().set_text("");
                 p.refresh(&c);
+            }
+        });
+    }
+    {
+        let p = panel.clone();
+        history_btn.connect_clicked(move |_| {
+            if let Some(f) = p.on_history.borrow().as_ref() {
+                f();
             }
         });
     }
@@ -565,7 +719,7 @@ pub fn build(ctx: &Ctx) -> Rc<ChatPanel> {
         let p = panel.clone();
         stop_btn.connect_clicked(move |_| {
             if let Some(s) = terminal::active_session(&c) {
-                cancel(&mut s.chat.borrow_mut());
+                stop(&c, &s);
                 p.refresh(&c);
             }
         });

@@ -207,7 +207,9 @@ fn card(ctx: &Ctx, h: &Host) -> gtk::Widget {
     connect.add_css_class("pill");
     connect.add_css_class("small");
     let (c, host) = (ctx.clone(), h.clone());
-    connect.connect_clicked(move |_| terminal::open_host(&c, &host, None));
+    connect.connect_clicked(move |_| {
+        terminal::open_host(&c, &host, None);
+    });
     bottom.append(&connect);
     card.append(&bottom);
 
@@ -231,7 +233,9 @@ fn menu_button(ctx: &Ctx, h: &Host) -> gtk::MenuButton {
         group.add_action(&a);
     };
     let (c, host) = (ctx.clone(), h.clone());
-    add("connect", Box::new(move || terminal::open_host(&c, &host, None)));
+    add("connect", Box::new(move || {
+        terminal::open_host(&c, &host, None);
+    }));
     let (c, host) = (ctx.clone(), h.clone());
     add("edit", Box::new(move || editor::open(&c, Some(host.clone()))));
     let (c, host) = (ctx.clone(), h.clone());

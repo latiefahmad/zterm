@@ -1,8 +1,8 @@
 //! Tentang Zterm: hero berbingkai terminal, tautan komunitas, dan info singkat.
 //!
 //! Linux belum punya auto-updater, jadi kartu versi hanya menampilkan rilis
-//! resmi + tautan catatan rilis (bukan tombol "Periksa" palsu). Sync juga belum
-//! tersedia di Linux, jadi baris Sync menyebut penyimpanan lokal.
+//! resmi + tautan catatan rilis (bukan tombol "Periksa" palsu). Sync host juga
+//! belum tersedia di Linux, jadi baris Sync menyebut penyimpanan lokal.
 
 use adw::prelude::*;
 use gtk::gio;
@@ -236,7 +236,7 @@ fn info_panel() -> gtk::Widget {
         ("user", tr!("Dibuat oleh"), "Latief Ahmad".to_string()),
         ("cube", tr!("Inti"), "zterm-core · Rust".to_string()),
         ("shield-check", tr!("Keamanan"), "Argon2id + XChaCha20".to_string()),
-        ("cloud", "Sync".to_string(), tr!("Hanya di perangkat ini")),
+        ("cloud", "Sync".to_string(), tr!("Host lokal; chat lewat Google Drive")),
     ];
     let last = rows.len() - 1;
     for (i, (icon, title, value)) in rows.into_iter().enumerate() {

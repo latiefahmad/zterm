@@ -393,6 +393,14 @@ impl Vault {
     }
 }
 
+impl Vault {
+    /// Kunci vault untuk modul internal (arsip chat, token Google Linux).
+    /// Tidak diekspor ke UI.
+    pub(crate) fn encryption_key(&self) -> &Key {
+        &self.key
+    }
+}
+
 /// Setelan lengkap (termasuk kunci) hanya untuk dipakai di dalam core.
 pub(crate) fn ai_config(vault: &Vault) -> Result<AiSettings, CoreError> {
     let mut s = vault.data.lock().unwrap().ai.clone().unwrap_or_default();

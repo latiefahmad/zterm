@@ -47,6 +47,10 @@ pub enum CoreError {
     Docker { msg: String },
     #[error("AI: {msg}")]
     Ai { msg: String },
+    #[error("Google: {msg}")]
+    Google { msg: String },
+    #[error("Riwayat chat: {msg}")]
+    ChatArchive { msg: String },
     #[error("{msg}")]
     Server { msg: String },
 }

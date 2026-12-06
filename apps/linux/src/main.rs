@@ -5,9 +5,12 @@ mod i18n;
 mod about;
 mod ai_chat;
 mod ai_context;
+mod chat_history;
+mod chat_saves;
 mod config;
 mod ctx;
 mod editor;
+mod google_ui;
 mod hosts;
 mod icons;
 mod keychain;
@@ -19,8 +22,39 @@ mod terminal;
 mod theme;
 mod window;
 
+use std::cell::RefCell;
+use std::rc::Rc;
+
 use adw::prelude::*;
+use gtk::gio;
 use zterm_core::{HostProxy, ProxyKind};
+
+use crate::ctx::Ctx;
+
+/// Jendela bisa dibuat oleh `activate` (peluncuran biasa) atau `open`
+/// (peluncuran lewat custom URI OAuth). Keduanya memakai satu Ctx.
+fn ensure_window(
+    app: &adw::Application,
+    state: &Rc<RefCell<Option<Ctx>>>,
+    pending: &Rc<RefCell<Vec<String>>>,
+) -> Ctx {
+    if let Some(ctx) = state.borrow().clone() {
+        if let Some(w) = app.active_window() {
+            w.present();
+        }
+        for uri in pending.borrow_mut().drain(..) {
+            google_ui::handle_callback(&ctx, uri);
+        }
+        return ctx;
+    }
+    let ctx = window::build(app);
+    google_ui::register_appimage_scheme();
+    *state.borrow_mut() = Some(ctx.clone());
+    for uri in pending.borrow_mut().drain(..) {
+        google_ui::handle_callback(&ctx, uri);
+    }
+    ctx
+}
 
 fn main() -> gtk::glib::ExitCode {
     let args: Vec<String> = std::env::args().collect();
@@ -54,17 +88,49 @@ fn main() -> gtk::glib::ExitCode {
         unsafe { std::env::remove_var("GTK_THEME") };
     }
 
-    let app = adw::Application::builder().application_id(config::APP_ID).build();
+    let app = adw::Application::builder()
+        .application_id(config::APP_ID)
+        .flags(gio::ApplicationFlags::HANDLES_OPEN)
+        .build();
     app.connect_startup(|_| {
         gtk::Window::set_default_icon_name(config::APP_ID);
         theme::load_css();
     });
-    app.connect_activate(|app| {
-        if let Some(w) = app.active_window() {
-            w.present();
-        } else {
-            window::build(app);
-        }
-    });
-    app.run_with_args(&args[..1])
+    let state: Rc<RefCell<Option<Ctx>>> = Rc::new(RefCell::new(None));
+    let pending: Rc<RefCell<Vec<String>>> = Rc::new(RefCell::new(Vec::new()));
+    {
+        let state = state.clone();
+        let pending = pending.clone();
+        app.connect_activate(move |app| {
+            ensure_window(app, &state, &pending);
+        });
+    }
+    {
+        let state = state.clone();
+        let pending = pending.clone();
+        app.connect_open(move |app, files, _hint| {
+            // Callback OAuth datang sebagai URI, bukan path file. URI lain diabaikan.
+            let uris: Vec<String> = files
+                .iter()
+                .map(|f| f.uri().to_string())
+                .filter(|uri| google_ui::is_google_uri(uri))
+                .collect();
+            if let Some(ctx) = state.borrow().clone() {
+                if let Some(w) = app.active_window() {
+                    w.present();
+                }
+                for uri in uris {
+                    google_ui::handle_callback(&ctx, uri);
+                }
+            } else {
+                pending.borrow_mut().extend(uris);
+                ensure_window(app, &state, &pending);
+            }
+        });
+    }
+    // Teruskan hanya URI OAuth ke GApplication; argumen lain sudah ditangani di atas.
+    let launch_args: Vec<String> = std::iter::once(args[0].clone())
+        .chain(args.iter().skip(1).filter(|a| google_ui::is_google_uri(a)).cloned())
+        .collect();
+    app.run_with_args(&launch_args)
 }
