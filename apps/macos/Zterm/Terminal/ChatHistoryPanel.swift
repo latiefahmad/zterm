@@ -416,7 +416,9 @@ struct ChatHistoryPanel: View {
         guard let archive = model.chats else { return }
         let panel = NSSavePanel()
         panel.nameFieldStringValue = chatExportName(conversation: conversation)
-        panel.allowedContentTypes = [.markdown]
+        if let markdown = UTType(filenameExtension: "md") {
+            panel.allowedContentTypes = [markdown]
+        }
         panel.canCreateDirectories = true
         panel.isExtensionHidden = false
 
