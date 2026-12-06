@@ -6,7 +6,7 @@ Download versi terbaru: [Releases](https://github.com/latiefahmad/zterm/releases
 
 ---
 
-## [Unreleased]
+## [1.4.0] - 2026-12-06
 
 Riwayat chat AI kini tersimpan terenkripsi, bisa dibuka dari perangkat lain, dan diekspor sebagai Markdown.
 
@@ -20,6 +20,8 @@ Riwayat chat AI kini tersimpan terenkripsi, bisa dibuka dari perangkat lain, dan
 - **Simpan riwayat chat** - permintaan Google Drive yang kena `429`/`5xx` dicoba ulang dengan `Retry-After` dan backoff; kuota Drive penuh memberi pesan khusus. Tersedia tombol **Coba simpan lagi** di panel chat ketiga platform.
 - **Daftar riwayat chat** - cache metadata tampil lebih dulu saat Drive lambat, arsip yatim setelah penghapusan dibersihkan saat daftar dimuat, dan indeks dari vault/kunci berbeda ditandai dengan peringatan yang jelas.
 - **CI** - tes core, alur Google Drive tiruan, dan tes aplikasi Linux kini ikut dijalankan di GitHub Actions.
+
+[1.4.0]: https://github.com/latiefahmad/zterm/releases/tag/v1.4.0
 
 ## [1.3.0] - 2026-12-03
 

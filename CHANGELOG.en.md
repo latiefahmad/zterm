@@ -6,7 +6,7 @@ Download the latest version: [Releases](https://github.com/latiefahmad/zterm/rel
 
 ---
 
-## [Unreleased]
+## [1.4.0] - 2026-12-06
 
 AI chat history is now stored encrypted, can be opened from other devices, and exported as Markdown.
 
@@ -14,6 +14,14 @@ AI chat history is now stored encrypted, can be opened from other devices, and e
 
 - **Chat history** - every AI answer is saved automatically as an encrypted archive in the **Zterm Chat** folder on Google Drive, including partial answers when stopped or failed. Conversations open read-only from the History panel; **Continue** creates a new forked conversation without changing the original archive. Conversations can also be exported as local Markdown or deleted permanently.
 - **Google sign-in on Linux** - connect a Google account via OAuth in Settings to save and open chat history. The refresh token is stored encrypted in the vault, while archives and indexes stay encrypted on Google Drive.
+
+### Fixed
+
+- **Chat history saving** - Google Drive requests that hit `429`/`5xx` are retried with `Retry-After` and backoff; a full Drive quota shows a dedicated message. A **Try saving again** button is available in the chat panel on all three platforms.
+- **Chat history list** - the metadata cache appears first when Drive is slow, orphaned archives left after deletion are cleaned up when the list loads, and indexes from a different vault/key are marked with a clear warning.
+- **CI** - core tests, the mock Google Drive flow, and Linux app tests now run in GitHub Actions.
+
+[1.4.0]: https://github.com/latiefahmad/zterm/releases/tag/v1.4.0
 
 ## [1.3.0] - 2026-12-03
 
