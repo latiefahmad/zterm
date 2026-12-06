@@ -24,6 +24,7 @@ internal sealed class AiChatPanel : Grid
     private readonly TextBox _box;
     private readonly Button _send;
     private readonly Button _stop;
+    private readonly Button _retrySave;
     private readonly CheckBox _context;
     private int _shown = -1;
     private int _lastIndex = -1;
@@ -40,8 +41,10 @@ internal sealed class AiChatPanel : Grid
 
         _subtitle = Ui.Secondary("", 11);
         var title = Ui.Col(1, Ui.Text(L.T("Chat AI"), 14, FontWeights.SemiBold), _subtitle);
-        var head = Ui.Columns("Auto,*,Auto,Auto,Auto", 8,
-            Ui.TintIcon(G.Sparkle, Theme.Accent, 30, 13, 9), title,
+        _retrySave = Ui.IconBtn(G.Refresh, L.T("Coba simpan lagi"), () => _chat.RetrySave(), size: 11);
+        _retrySave.Visibility = Visibility.Collapsed;
+        var head = Ui.Columns("Auto,*,Auto,Auto,Auto,Auto", 8,
+            Ui.TintIcon(G.Sparkle, Theme.Accent, 30, 13, 9), title, _retrySave,
             Ui.IconBtn(G.History, L.T("Riwayat chat"), () => M.ToggleChatHistory(true), size: 11),
             Ui.IconBtn(G.Add, L.T("Percakapan baru"), () => _chat.Clear(), size: 11),
             Ui.IconBtn(G.Close, L.T("Tutup panel chat"), () => M.ToggleAiChat(false), size: 10));
@@ -215,6 +218,8 @@ internal sealed class AiChatPanel : Grid
             : L.T("Belum diatur");
         _subtitle.Foreground = _chat.SaveError != null ? Theme.Brush(Theme.Orange) : Theme.Text2;
         ToolTipService.SetToolTip(_subtitle, _chat.SaveError ?? "");
+        _retrySave.Visibility = _chat.SaveError != null && _chat.HasPendingSave
+            ? Visibility.Visible : Visibility.Collapsed;
         _error.Visibility = _chat.Error is { Length: > 0 } ? Visibility.Visible : Visibility.Collapsed;
         _errorText.Text = _chat.Error ?? "";
         _send.Visibility = _chat.IsStreaming ? Visibility.Collapsed : Visibility.Visible;

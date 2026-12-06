@@ -376,6 +376,7 @@ pub struct ChatPanel {
     include: gtk::CheckButton,
     send_btn: gtk::Button,
     stop_btn: gtk::Button,
+    retry_btn: gtk::Button,
     shown_session: Cell<usize>,
     shown_version: Cell<u64>,
     on_close: RefCell<Option<Rc<dyn Fn()>>>,
@@ -456,6 +457,8 @@ impl ChatPanel {
             tr!("Belum diatur")
         };
         self.subtitle.set_label(&subtitle);
+        self.retry_btn
+            .set_visible(matches!(&save, Some(SaveStatus::Failed(_))));
         let save_error = match &save {
             Some(SaveStatus::Failed(message)) => Some(message.clone()),
             _ => None,
@@ -575,9 +578,12 @@ pub fn build(ctx: &Ctx) -> Rc<ChatPanel> {
     titles.append(&title);
     titles.append(&subtitle);
     head.append(&titles);
+    let retry_btn = icons::button("arrows-clockwise", &tr!("Coba simpan lagi"));
+    retry_btn.set_visible(false);
     let history_btn = icons::button("clock", &tr!("Riwayat chat"));
     let new_btn = icons::button("plus", &tr!("Percakapan baru"));
     let close_btn = icons::button("x", &tr!("Tutup panel chat"));
+    head.append(&retry_btn);
     head.append(&history_btn);
     head.append(&new_btn);
     head.append(&close_btn);
@@ -664,6 +670,7 @@ pub fn build(ctx: &Ctx) -> Rc<ChatPanel> {
         include: include.clone(),
         send_btn: send_btn.clone(),
         stop_btn: stop_btn.clone(),
+        retry_btn: retry_btn.clone(),
         shown_session: Cell::new(0),
         shown_version: Cell::new(u64::MAX),
         on_close: RefCell::new(None),
@@ -680,6 +687,14 @@ pub fn build(ctx: &Ctx) -> Rc<ChatPanel> {
                 p.draft.buffer().set_text("");
                 p.refresh(&c);
             }
+        });
+    }
+    {
+        let c = ctx.clone();
+        let p = panel.clone();
+        retry_btn.connect_clicked(move |_| {
+            c.saves.retry_now(&c);
+            p.refresh(&c);
         });
     }
     {

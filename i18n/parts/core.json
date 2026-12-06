@@ -147,6 +147,8 @@
  "tanda tangan admin pada file tim tidak cocok — isi tim tidak dipakai": "the admin signature on the team file doesn't match — the team contents were not used",
  "isi tim tidak bisa dibuka": "couldn't open the team contents",
  "Google Drive sedang sibuk, coba lagi sebentar ({})": "Google Drive is busy, try again shortly ({})",
+ "Google Drive sedang bermasalah ({}). Coba lagi beberapa saat.": "Google Drive is having trouble ({}). Try again in a moment.",
+ "Penyimpanan Google Drive penuh. Kosongkan ruang di Google Drive lalu coba lagi.": "Google Drive storage is full. Free up space in Google Drive and try again.",
  "Google Drive {}: {}": "Google Drive {}: {}",
  "Tim · {}": "Team · {}",
  "nama tim wajib diisi": "a team name is required",

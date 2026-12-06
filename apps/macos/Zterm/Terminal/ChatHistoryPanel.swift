@@ -332,13 +332,21 @@ struct ChatHistoryPanel: View {
         failure = nil
         needSignIn = false
         cacheBanner = nil
-        loading = true
         loadingText = L("Memuat riwayat…")
 
         guard let archive = model.chats else {
             loading = false
             failure = L("Arsip chat belum siap. Buka vault lalu coba lagi.")
             return
+        }
+
+        // Cache tampil lebih dulu; Drive menyusul tanpa mengosongkan panel.
+        if let cached = archive.cached() {
+            list = cached
+            loading = false
+            cacheBanner = L("Daftar dari cache. Sinkron terakhir {}.", relative(cached.syncedAt))
+        } else {
+            loading = true
         }
 
         var token: String?
@@ -380,6 +388,13 @@ struct ChatHistoryPanel: View {
         needSignIn = false
         if result.fromCache || fromCache || message != nil {
             cacheBanner = L("Daftar dari cache. Sinkron terakhir {}.", relative(result.syncedAt))
+        } else if result.unreadable > 0 {
+            cacheBanner = L(
+                "{} indeks perangkat tidak terbaca. Pastikan semua perangkat memakai vault dan kunci yang sama.",
+                result.unreadable
+            )
+        } else {
+            cacheBanner = nil
         }
     }
 

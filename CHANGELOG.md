@@ -15,6 +15,12 @@ Riwayat chat AI kini tersimpan terenkripsi, bisa dibuka dari perangkat lain, dan
 - **Riwayat chat** - setiap jawaban AI disimpan otomatis sebagai arsip terenkripsi di folder **Zterm Chat** pada Google Drive, termasuk jawaban parsial saat dihentikan atau gagal. Percakapan dibuka read-only dari panel Riwayat; tombol **Lanjutkan** membuat percakapan baru hasil fork tanpa mengubah arsip asli. Percakapan juga bisa diekspor menjadi Markdown lokal atau dihapus permanen.
 - **Login Google di Linux** - hubungkan akun Google lewat OAuth di halaman Pengaturan untuk menyimpan dan membuka riwayat chat. Refresh token disimpan terenkripsi di vault, sedangkan arsip dan indeks tetap terenkripsi di Google Drive.
 
+### Diperbaiki
+
+- **Simpan riwayat chat** - permintaan Google Drive yang kena `429`/`5xx` dicoba ulang dengan `Retry-After` dan backoff; kuota Drive penuh memberi pesan khusus. Tersedia tombol **Coba simpan lagi** di panel chat ketiga platform.
+- **Daftar riwayat chat** - cache metadata tampil lebih dulu saat Drive lambat, arsip yatim setelah penghapusan dibersihkan saat daftar dimuat, dan indeks dari vault/kunci berbeda ditandai dengan peringatan yang jelas.
+- **CI** - tes core, alur Google Drive tiruan, dan tes aplikasi Linux kini ikut dijalankan di GitHub Actions.
+
 ## [1.3.0] - 2026-12-03
 
 Impor host dari aplikasi SSH lain dan riwayat versi di halaman Tentang.

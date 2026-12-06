@@ -18,6 +18,17 @@ from urllib.parse import parse_qs, urlparse
 FILES = {}   # id -> {name, mime, owner, data, perms: {pid: {email, role}}, trashed, props, parents}
 SESSIONS = {}  # id -> {meta, data, owner, update}
 PICKED = set()  # (email, file_id)
+FAULTS = []  # antrean gangguan untuk tes retry: {method, path, status, count, retry_after, message}
+
+
+def take_fault(method, path):
+    for fault in list(FAULTS):
+        if fault["count"] > 0 and method == fault["method"] and path.startswith(fault["path"]):
+            fault["count"] -= 1
+            if fault["count"] == 0:
+                FAULTS.remove(fault)
+            return fault
+    return None
 
 
 def now():
@@ -115,9 +126,30 @@ class H(BaseHTTPRequestHandler):
             return self.reply(200, {"ok": True})
         if method == "GET" and path == "/debug":
             return self.reply(200, {k: {**v, "data": v["data"].decode("utf-8", "replace")} for k, v in FILES.items()})
+        if method == "POST" and path == "/fault":
+            FAULTS.append({
+                "method": q.get("method", "GET"),
+                "path": q.get("path", "/"),
+                "status": int(q.get("status", "500")),
+                "count": int(q.get("count", "1")),
+                "retry_after": q.get("retry_after"),
+                "message": q.get("message", "injected fault"),
+            })
+            return self.reply(200, {"ok": True})
         email = self.who()
         if not email:
             return self.err(401, "Invalid Credentials")
+
+        fault = take_fault(method, path)
+        if fault:
+            headers = {}
+            if fault["retry_after"] is not None:
+                headers["Retry-After"] = fault["retry_after"]
+            return self.reply(
+                fault["status"],
+                {"error": {"code": fault["status"], "message": fault["message"]}},
+                headers=headers,
+            )
 
         # ---- Resumable upload: mulai sesi ----
         if method == "POST" and path == "/upload/drive/v3/files" and q.get("uploadType") == "resumable":

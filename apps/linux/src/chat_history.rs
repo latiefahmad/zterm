@@ -67,20 +67,31 @@ impl HistoryPanel {
         self.generation.set(generation);
         self.banner.set_visible(false);
         self.subtitle.set_label(&tr!("Memuat riwayat…"));
-        self.loading();
 
         let Some(archive) = ctx.chats() else {
+            self.loading();
             self.unavailable(ctx, tr!("Arsip chat belum siap. Buka vault lalu coba lagi."), false);
             return;
         };
+        let cached = archive.cached();
         let Some(google) = ctx.google() else {
-            self.unavailable(
-                ctx,
-                tr!("Masuk Google untuk membuka riwayat chat di perangkat lain."),
-                true,
-            );
+            let message =
+                tr!("Masuk Google untuk membuka riwayat chat di perangkat lain.");
+            if let Some(cached) = cached {
+                self.render_list(ctx, cached, Some(message), true, generation);
+            } else {
+                self.loading();
+                self.unavailable(ctx, message, false);
+            }
             return;
         };
+
+        // Tampilkan cache dulu supaya panel tidak kosong selama menunggu Drive.
+        if let Some(cached) = &cached {
+            self.render_list(ctx, cached.clone(), None, true, generation);
+        } else {
+            self.loading();
+        }
 
         let this = self.clone();
         let ctx = ctx.clone();
@@ -143,15 +154,17 @@ impl HistoryPanel {
             let since = relative(list.synced_at);
             self.banner
                 .set_label(&tr!("Daftar dari cache. Sinkron terakhir {}.", since));
+            self.banner.set_tooltip_text(message.as_deref());
             self.banner.set_visible(true);
-            if let Some(message) = message {
-                self.banner.set_tooltip_text(Some(&message));
-            }
         } else if list.unreadable > 0 {
-            self.banner
-                .set_label(&tr!("{} indeks perangkat tidak terbaca.", list.unreadable));
+            self.banner.set_label(&tr!(
+                "{} indeks perangkat tidak terbaca. Pastikan semua perangkat memakai vault dan kunci yang sama.",
+                list.unreadable
+            ));
+            self.banner.set_tooltip_text(None);
             self.banner.set_visible(true);
         } else {
+            self.banner.set_tooltip_text(None);
             self.banner.set_visible(false);
         }
 

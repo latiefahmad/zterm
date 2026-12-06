@@ -9,6 +9,27 @@ permissions:
   contents: read
 
 jobs:
+  core:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Pasang dependensi TLS
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends pkg-config libssl-dev
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: core -> target
+
+      - name: Tes core + Google Drive tiruan
+        run: |
+          cargo test --manifest-path core/Cargo.toml --locked \
+            --lib --test chat_archive_drive --test team_drive --test team_role
+
   macos:
     runs-on: macos-15
     steps:
@@ -79,6 +100,9 @@ jobs:
 
       - name: Cek kompilasi
         run: cargo check --manifest-path apps/linux/Cargo.toml --locked
+
+      - name: Tes Linux
+        run: cargo test --manifest-path apps/linux/Cargo.toml --locked
 
       - name: Cek aset ikon Phosphor
         run: |

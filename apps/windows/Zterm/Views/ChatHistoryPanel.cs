@@ -70,7 +70,6 @@ internal sealed class ChatHistoryPanel : Grid
         _openEntry = null;
         _needSignIn = false;
         SetBanner(null);
-        ShowLoading(L.T("Memuat riwayat…"));
 
         var archive = M.Chats;
         if (archive == null)
@@ -78,6 +77,22 @@ internal sealed class ChatHistoryPanel : Grid
             _subtitle.Text = "";
             ShowUnavailable(L.T("Arsip chat belum siap. Buka vault lalu coba lagi."));
             return;
+        }
+
+        // Cache tampil lebih dulu; Drive menyusul tanpa mengosongkan panel.
+        var cached = archive.Cached();
+        if (cached != null)
+        {
+            _lastList = cached;
+            _subtitle.Text = cached.Entries.Length == 0
+                ? L.T("Belum ada riwayat") : L.T("{} percakapan", cached.Entries.Length);
+            SetBanner(L.T("Daftar dari cache. Sinkron terakhir {}.",
+                Ui.Relative(Ui.FromMs(cached.SyncedAt))));
+            ShowList(cached);
+        }
+        else
+        {
+            ShowLoading(L.T("Memuat riwayat…"));
         }
 
         string? token = null;
@@ -98,7 +113,7 @@ internal sealed class ChatHistoryPanel : Grid
         var fromCache = false;
         if (list == null)
         {
-            list = archive.Cached();
+            list = cached;
             fromCache = list != null;
         }
         if (list == null)
@@ -111,9 +126,14 @@ internal sealed class ChatHistoryPanel : Grid
         _lastList = list;
         fromCache |= list.FromCache;
         _subtitle.Text = list.Entries.Length == 0 ? L.T("Belum ada riwayat") : L.T("{} percakapan", list.Entries.Length);
-        SetBanner(fromCache || error != null
-            ? L.T("Daftar dari cache. Sinkron terakhir {}.", Ui.Relative(Ui.FromMs(list.SyncedAt)))
-            : null);
+        if (fromCache || error != null)
+            SetBanner(L.T("Daftar dari cache. Sinkron terakhir {}.", Ui.Relative(Ui.FromMs(list.SyncedAt))));
+        else if (list.Unreadable > 0)
+            SetBanner(L.T(
+                "{} indeks perangkat tidak terbaca. Pastikan semua perangkat memakai vault dan kunci yang sama.",
+                list.Unreadable));
+        else
+            SetBanner(null);
         ShowList(list);
     }
 

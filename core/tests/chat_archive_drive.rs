@@ -2,6 +2,8 @@
 //! Mencakup indeks per perangkat, tombstone, fork, cache metadata, Markdown,
 //! unggah multipart, dan unggah resumable >4 MB.
 
+use std::io::{Read, Write};
+use std::net::TcpStream;
 use std::process::{Child, Command};
 use std::sync::Arc;
 use std::time::Duration;
@@ -37,6 +39,34 @@ fn temp_dir(name: &str) -> String {
     std::fs::remove_dir_all(&dir).ok();
     std::fs::create_dir_all(&dir).unwrap();
     dir.to_string_lossy().into_owned()
+}
+
+/// Suruh server tiruan membalas satu permintaan dengan status tertentu.
+fn inject_fault(
+    base: &str,
+    method: &str,
+    path: &str,
+    status: u16,
+    count: u32,
+    retry_after: u32,
+    message: &str,
+) {
+    let addr = base.trim_start_matches("http://");
+    let mut stream = TcpStream::connect(addr).unwrap();
+    let query = format!(
+        "/fault?method={method}&path={path}&status={status}&count={count}&retry_after={retry_after}&message={message}"
+    );
+    write!(
+        stream,
+        "POST {query} HTTP/1.1\r\nHost: {addr}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+    )
+    .unwrap();
+    let mut response = String::new();
+    stream.read_to_string(&mut response).unwrap();
+    assert!(
+        response.starts_with("HTTP/1.1 200") || response.starts_with("HTTP/1.0 200"),
+        "{response}"
+    );
 }
 
 fn vault(name: &str) -> (Arc<Vault>, String) {
@@ -176,6 +206,55 @@ async fn archive_flow_over_drive() {
     let reloaded = b.load(token.clone(), update_saved.entry.clone()).await.unwrap();
     assert_eq!(reloaded.messages.len(), 2);
     assert_eq!(reloaded.messages[1].content.len(), 4_500_000);
+
+    // 503/429 transien dicoba ulang tanpa kehilangan arsip.
+    inject_fault(&mock.1, "POST", "/upload/drive/v3/files", 503, 1, 0, "backend_error");
+    let retried = conversation(&a, "Retry 503");
+    let retried_saved = a.save(token.clone(), retried, None).await.unwrap();
+    assert!(!retried_saved.deleted);
+    assert_eq!(
+        a.load(token.clone(), retried_saved.entry.clone()).await.unwrap().messages[0].content,
+        "Retry 503"
+    );
+
+    inject_fault(&mock.1, "POST", "/upload/drive/v3/files", 429, 1, 0, "rate_limit_exceeded");
+    let limited = conversation(&a, "Retry 429");
+    let limited_saved = a.save(token.clone(), limited, None).await.unwrap();
+    assert!(!limited_saved.deleted);
+    assert!(a.load(token.clone(), limited_saved.entry).await.is_ok());
+
+    // Kuota Drive penuh tidak diulang dan memberi pesan khusus.
+    inject_fault(
+        &mock.1,
+        "POST",
+        "/upload/drive/v3/files",
+        403,
+        1,
+        0,
+        "storage_quota_exceeded",
+    );
+    let quota_error = a.save(token.clone(), conversation(&a, "Kuota"), None).await.unwrap_err();
+    assert!(quota_error.to_string().contains("penuh"), "{quota_error}");
+
+    // Perangkat A yang offline sempat mengunggah lagi arsip yang sudah
+    // dihapus dari B. Tombstone tetap menang, dan list B membersihkan file yatim.
+    let mut revived = first.clone();
+    revived.messages.push(ChatMessage {
+        role: "assistant".into(),
+        content: "Pesan dari perangkat yang terlambat.".into(),
+    });
+    let revived_saved = a
+        .save(token.clone(), revived, Some(saved.entry.file_id.clone()))
+        .await
+        .unwrap();
+    assert!(!revived_saved.deleted, "tombstone perangkat lain tidak boleh menghalangi save A");
+    let after_cleanup = b.list(token.clone()).await.unwrap();
+    assert!(after_cleanup.entries.iter().all(|e| e.id != saved.entry.id));
+    assert!(
+        matches!(a.load(token.clone(), revived_saved.entry).await, Err(CoreError::NotFound)),
+        "arsip yatim harus dihapus saat list"
+    );
+    assert!(a.load(token.clone(), keep).await.is_ok(), "arsip aktif tidak boleh ikut terhapus");
 
     for p in [vault_path] {
         std::fs::remove_file(p).ok();

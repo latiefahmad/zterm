@@ -39,6 +39,15 @@ const MAX_ARCHIVE_BYTES: u64 = 64 * 1024 * 1024;
 const SIMPLE_UPLOAD_LIMIT: u64 = 4 * 1024 * 1024;
 const UPLOAD_CHUNK: usize = 8 * 1024 * 1024;
 const FOLDER_NAME: &str = "Zterm Chat";
+/// Percobaan maksimal untuk satu permintaan Drive yang kena 429/5xx.
+const DRIVE_MAX_ATTEMPTS: u32 = 4;
+const DRIVE_RETRY_BASE_MS: u64 = 300;
+const DRIVE_RETRY_MAX_MS: u64 = 4_000;
+/// Jangan menahan UI terlalu lama menunggu `Retry-After`; di atas batas ini
+/// pengguna diberi pesan untuk mencoba lagi nanti.
+const DRIVE_RETRY_WAIT_CAP: Duration = Duration::from_secs(10);
+/// Batas arsip yatim yang dibersihkan per satu panggilan `list`.
+const CLEANUP_LIMIT: usize = 50;
 
 fn chat_err(msg: impl Into<String>) -> CoreError {
     CoreError::ChatArchive { msg: msg.into() }
@@ -319,6 +328,7 @@ impl ChatArchive {
             Err(_) => unreadable += 1,
         }
 
+        let tombstones = tombstone_ids(&indexes);
         let list = ChatList {
             device_id: self.device.id.clone(),
             entries: merge_indexes(indexes),
@@ -326,6 +336,10 @@ impl ChatArchive {
             unreadable,
             from_cache: false,
         };
+        // Perangkat yang offline saat penghapusan bisa mengunggah lagi arsip
+        // lama. Tombstone tetap menyembunyikannya, tetapi file terenkripsinya
+        // sebaiknya tidak menumpuk di Drive.
+        self.cleanup_tombstoned(&drive, &tombstones).await;
         let _ = self.write_cache(&list);
         Ok(list)
     }
@@ -616,13 +630,28 @@ fn normalize_conversation(device: &ChatDevice, conversation: &mut ChatConversati
     Ok(())
 }
 
+fn tombstone_ids(indexes: &[ChatIndex]) -> HashSet<String> {
+    indexes
+        .iter()
+        .flat_map(|index| index.tombstones.iter())
+        .map(|tombstone| tombstone.id.clone())
+        .filter(|id| !id.trim().is_empty())
+        .collect()
+}
+
+/// Tombstone disimpan permanen supaya perangkat yang lama offline tidak
+/// menghidupkan lagi percakapan yang sudah dihapus. Yang aman dilakukan hanya
+/// membuang duplikat dan ID kosong, bukan memangkas berdasarkan umur.
+fn compact_tombstones(tombstones: &mut Vec<ChatTombstone>) {
+    let mut seen = HashSet::new();
+    tombstones.retain(|tombstone| {
+        !tombstone.id.trim().is_empty() && seen.insert(tombstone.id.clone())
+    });
+    tombstones.sort_by(|a, b| a.id.cmp(&b.id));
+}
+
 fn merge_indexes(indexes: Vec<ChatIndex>) -> Vec<ChatEntry> {
-    let mut tombstones = HashSet::new();
-    for index in &indexes {
-        for tombstone in &index.tombstones {
-            tombstones.insert(tombstone.id.clone());
-        }
-    }
+    let tombstones = tombstone_ids(&indexes);
 
     let mut entries: HashMap<String, ChatEntry> = HashMap::new();
     for index in indexes {
@@ -928,6 +957,7 @@ impl ChatArchive {
         own.index.device_id = self.device.id.clone();
         own.index.device_name = self.device.name.clone();
         own.index.updated_at = now_ms();
+        compact_tombstones(&mut own.index.tombstones);
 
         let blob = encode_index(&self.key, &self.device.id, &own.index)?;
         let app = json!({
@@ -997,6 +1027,35 @@ impl ChatArchive {
         *self.folder_id.lock().unwrap() = None;
     }
 
+    /// Hapus arsip yang ID percakapannya sudah di-tombstone. Kegagalan di sini
+    /// tidak boleh menggagalkan daftar riwayat; arsip akan dicoba lagi nanti.
+    async fn cleanup_tombstoned(&self, drive: &Drive, tombstones: &HashSet<String>) {
+        if tombstones.is_empty() {
+            return;
+        }
+        let Ok(metas) = self.list_files(drive, "ztermChatArchive").await else {
+            return;
+        };
+        let mut removed = 0usize;
+        for meta in metas {
+            if meta.app_properties.get("ztermVault") != Some(&self.tag) {
+                continue;
+            }
+            let Some(id) = meta.app_properties.get("ztermConversation") else {
+                continue;
+            };
+            if !tombstones.contains(id) {
+                continue;
+            }
+            if drive.delete(&meta.id).await.is_ok() {
+                removed += 1;
+            }
+            if removed >= CLEANUP_LIMIT {
+                break;
+            }
+        }
+    }
+
     async fn list_files(&self, drive: &Drive, app_key: &str) -> Result<Vec<DriveFile>, CoreError> {
         let q = format!("trashed = false and appProperties has {{ key='{app_key}' and value='1' }}");
         let mut out = Vec::new();
@@ -1042,32 +1101,37 @@ impl Drive {
     }
 
     async fn send_raw(&self, request: reqwest::RequestBuilder) -> Result<(u16, HeaderMap, Vec<u8>), CoreError> {
-        let response = request
-            .bearer_auth(&self.token)
-            .send()
-            .await
-            .map_err(|e| chat_err(format!("tidak bisa terhubung ke Google Drive: {e}")))?;
-        let status = response.status().as_u16();
-        let headers = response.headers().clone();
-        let body = response.bytes().await.map(|b| b.to_vec()).unwrap_or_default();
-        if (200..300).contains(&status) || status == 308 {
-            return Ok((status, headers, body));
-        }
-
-        let text = String::from_utf8_lossy(&body);
-        let message = serde_json::from_slice::<Value>(&body)
-            .ok()
-            .and_then(|value| value["error"]["message"].as_str().map(str::to_string))
-            .unwrap_or_else(|| text.chars().take(200).collect());
-        Err(match status {
-            401 => CoreError::GoogleAuth,
-            403 if text.contains("insufficient") || text.contains("SCOPE") => CoreError::GoogleScope,
-            403 | 429 if text.contains("ateLimit") || status == 429 => {
-                chat_err(format!("Google Drive sedang sibuk, coba lagi sebentar ({message})"))
+        let mut request = request;
+        let mut attempt = 0u32;
+        loop {
+            attempt += 1;
+            // Simpan salinan request sebelum dikirim supaya 429/5xx bisa diulang.
+            let next = if attempt < DRIVE_MAX_ATTEMPTS { request.try_clone() } else { None };
+            let response = request
+                .bearer_auth(&self.token)
+                .send()
+                .await
+                .map_err(|e| chat_err(format!("tidak bisa terhubung ke Google Drive: {e}")))?;
+            let status = response.status().as_u16();
+            let headers = response.headers().clone();
+            let body = response.bytes().await.map(|b| b.to_vec()).unwrap_or_default();
+            if (200..300).contains(&status) || status == 308 {
+                return Ok((status, headers, body));
             }
-            404 => CoreError::NotFound,
-            _ => chat_err(format!("Google Drive {status}: {message}")),
-        })
+
+            let lower = String::from_utf8_lossy(&body).to_ascii_lowercase();
+            let retryable = status == 429
+                || (500..600).contains(&status)
+                || (status == 403 && is_rate_limited(&lower));
+            if retryable {
+                if let (Some(next), Some(wait)) = (next, retry_delay(attempt, retry_after(&headers))) {
+                    tokio::time::sleep(wait).await;
+                    request = next;
+                    continue;
+                }
+            }
+            return Err(drive_error(status, &body));
+        }
     }
 
     async fn send(&self, request: reqwest::RequestBuilder) -> Result<Vec<u8>, CoreError> {
@@ -1082,6 +1146,67 @@ impl Drive {
         self.send(self.http.delete(format!("{}/drive/v3/files/{}", self.base, file_id)))
             .await
             .map(|_| ())
+    }
+}
+
+fn retry_after(headers: &HeaderMap) -> Option<Duration> {
+    headers
+        .get(reqwest::header::RETRY_AFTER)?
+        .to_str()
+        .ok()?
+        .trim()
+        .parse::<u64>()
+        .ok()
+        .map(Duration::from_secs)
+}
+
+/// `None` berarti jangan ulangi: `Retry-After` terlalu lama atau percobaan habis.
+fn retry_delay(attempt: u32, retry_after: Option<Duration>) -> Option<Duration> {
+    if let Some(wait) = retry_after {
+        return (wait <= DRIVE_RETRY_WAIT_CAP).then_some(wait);
+    }
+    if attempt >= DRIVE_MAX_ATTEMPTS {
+        return None;
+    }
+    let shift = attempt.saturating_sub(1).min(4);
+    let base = DRIVE_RETRY_BASE_MS.saturating_mul(1u64 << shift).min(DRIVE_RETRY_MAX_MS);
+    let jitter = (now_ms().max(0) as u64) % 200;
+    Some(Duration::from_millis(base + jitter))
+}
+
+fn is_rate_limited(lower: &str) -> bool {
+    lower.contains("ratelimit")
+        || lower.contains("rate limit")
+        || lower.contains("too many requests")
+}
+
+fn is_storage_full(lower: &str) -> bool {
+    lower.contains("storagequota")
+        || (lower.contains("storage") && (lower.contains("quota") || lower.contains("exceeded")))
+}
+
+fn drive_error(status: u16, body: &[u8]) -> CoreError {
+    let text = String::from_utf8_lossy(body);
+    let lower = text.to_ascii_lowercase();
+    let message = serde_json::from_slice::<Value>(body)
+        .ok()
+        .and_then(|value| value["error"]["message"].as_str().map(str::to_string))
+        .unwrap_or_else(|| text.chars().take(200).collect());
+    match status {
+        401 => CoreError::GoogleAuth,
+        403 if lower.contains("insufficient") || lower.contains("scope") => CoreError::GoogleScope,
+        403 if is_storage_full(&lower) => chat_err(
+            "Penyimpanan Google Drive penuh. Kosongkan ruang di Google Drive lalu coba lagi.",
+        ),
+        429 => chat_err(format!("Google Drive sedang sibuk, coba lagi sebentar ({message})")),
+        403 if is_rate_limited(&lower) => {
+            chat_err(format!("Google Drive sedang sibuk, coba lagi sebentar ({message})"))
+        }
+        404 => CoreError::NotFound,
+        500..=599 => chat_err(format!(
+            "Google Drive sedang bermasalah ({status}). Coba lagi beberapa saat."
+        )),
+        _ => chat_err(format!("Google Drive {status}: {message}")),
     }
 }
 
@@ -1319,5 +1444,45 @@ mod tests {
     fn time_format_utc() {
         assert_eq!(fmt_time(0), "1970-01-01 00:00 UTC");
         assert_eq!(fmt_time(1_733_000_000_000), "2024-11-30 20:53 UTC");
+    }
+
+    #[test]
+    fn tombstones_are_deduplicated_and_sorted() {
+        let mut tombstones = vec![
+            ChatTombstone { id: "b".into(), deleted_at: 2 },
+            ChatTombstone { id: "a".into(), deleted_at: 1 },
+            ChatTombstone { id: "b".into(), deleted_at: 3 },
+            ChatTombstone { id: "  ".into(), deleted_at: 4 },
+        ];
+        compact_tombstones(&mut tombstones);
+        assert_eq!(tombstones.len(), 2);
+        assert_eq!(tombstones[0].id, "a");
+        assert_eq!(tombstones[1].id, "b");
+        assert_eq!(tombstones[1].deleted_at, 2);
+    }
+
+    #[test]
+    fn retry_delay_honors_retry_after_and_caps() {
+        assert_eq!(retry_delay(1, Some(Duration::ZERO)), Some(Duration::ZERO));
+        assert!(retry_delay(1, Some(DRIVE_RETRY_WAIT_CAP + Duration::from_secs(1))).is_none());
+        assert!(retry_delay(DRIVE_MAX_ATTEMPTS, None).is_none());
+        let delay = retry_delay(3, None).unwrap();
+        assert!(delay >= Duration::from_millis(1200));
+        assert!(delay < Duration::from_millis(1400));
+    }
+
+    #[test]
+    fn drive_errors_are_actionable() {
+        let quota = br#"{"error":{"message":"The user's Drive storage quota has been exceeded."}}"#;
+        assert!(drive_error(403, quota).to_string().contains("penuh"));
+
+        let rate = br#"{"error":{"message":"Rate Limit Exceeded"}}"#;
+        assert!(drive_error(429, rate).to_string().contains("sibuk"));
+        assert!(drive_error(403, rate).to_string().contains("sibuk"));
+
+        let down = br#"{"error":{"message":"Backend Error"}}"#;
+        assert!(drive_error(503, down).to_string().contains("bermasalah"));
+        assert!(matches!(drive_error(401, b""), CoreError::GoogleAuth));
+        assert!(matches!(drive_error(404, b""), CoreError::NotFound));
     }
 }

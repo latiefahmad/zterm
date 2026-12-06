@@ -183,6 +183,14 @@ mod english_tests {
         assert_eq!(m("Server tidak menjawab (20 detik)"), "Server not responding (20 seconds)");
         assert_eq!(m("mysqldump tidak ditemukan di server — pasang mysql-client / mariadb-client"), "mysqldump not found on the server — install mysql-client / mariadb-client");
         assert_eq!(m("Master password salah"), "Wrong master password");
+        assert_eq!(
+            m("Penyimpanan Google Drive penuh. Kosongkan ruang di Google Drive lalu coba lagi."),
+            "Google Drive storage is full. Free up space in Google Drive and try again."
+        );
+        assert_eq!(
+            m("Google Drive sedang bermasalah (503). Coba lagi beberapa saat."),
+            "Google Drive is having trouble (503). Try again in a moment."
+        );
         assert_eq!(m("sesuatu yang tidak ada di kamus"), "sesuatu yang tidak ada di kamus");
     }
 }

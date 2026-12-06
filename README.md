@@ -186,6 +186,8 @@ Butuh distro yang cukup baru (glibc 2.39+), mis. Ubuntu 24.04, Debian 13, Fedora
 Yang sudah ada: vault terenkripsi (buat / buka dengan master password), daftar host (grup, cari, warna), editor host (password / SSH key / agent, jump host, proxy SOCKS5/HTTP), tab terminal SSH & terminal lokal, Keychain (generate / import key), Snippets, serta riwayat chat AI terenkripsi di Google Drive (login Google lewat Pengaturan, buka read-only, lanjutkan, ekspor Markdown, hapus).<br />
 Menyusul: SFTP, Database, Docker, Dashboard, Tim, dan sync host Google Drive.
 
+> **Kunci vault:** riwayat chat lintas perangkat hanya bisa dibuka dengan file vault (atau kunci) yang sama. Linux belum punya sync vault - salin `vault.zterm` dari perangkat lain lebih dulu. Indeks dari vault berbeda akan dilewati dan ditandai di panel Riwayat.
+
 > **Zterm 1.0.1** — tampilan baru dengan ikon Phosphor Duotone di macOS, Windows, dan Linux (beta). Zterm memberi tahu di app saat ada versi baru.
 
 ## Changelog

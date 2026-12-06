@@ -21,6 +21,11 @@ use crate::model::now_ms;
 use crate::vault::Vault;
 use crate::CoreError;
 
+/// Client OAuth tipe iOS dengan redirect skema kustom.
+///
+/// Migrasi ke OAuth client Desktop memerlukan client ID dan redirect URI baru
+/// yang didaftarkan di Google Cloud Console, lalu skema `.desktop` AppImage
+/// ikut diperbarui. Jangan mengganti konstanta ini tanpa keduanya.
 pub const CLIENT_ID: &str = "903065765040-0e2gd7b3in557ndevksb2jjmkbaf24ga.apps.googleusercontent.com";
 const AUTH_URL: &str = "https://accounts.google.com/o/oauth2/v2/auth";
 const TOKEN_URL: &str = "https://oauth2.googleapis.com/token";

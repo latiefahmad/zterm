@@ -37,6 +37,11 @@ struct AiChatPanel: View {
                     .help(chat.saveError ?? "")
             }
             Spacer()
+            if chat.saveError != nil, chat.hasPendingSave {
+                IconButton(symbol: "arrow.clockwise", help: L("Coba simpan lagi")) {
+                    chat.retrySave()
+                }
+            }
             IconButton(symbol: "clock.arrow.circlepath", help: L("Riwayat chat")) {
                 withAnimation(.zterm) { model.showChatHistory = true }
             }
